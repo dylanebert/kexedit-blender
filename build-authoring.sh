@@ -43,7 +43,7 @@ with tarfile.open(archive, 'r:gz') as runtime:
             shutil.copyfileobj(source, target)
         dest.chmod(mode)
 PY
-cp kexedit_authoring/*.py kexedit_authoring/blender_manifest.toml "$stage/package/"
+cp LICENSE RUNTIME-LICENSE.txt kexedit_authoring/*.py kexedit_authoring/blender_manifest.toml "$stage/package/"
 (cd "$stage/package" && zip -q "$stage/kexedit_authoring.zip" ./*)
 mv -T "$stage/kexedit_authoring.zip" "$output"
 printf '%s\n' "$output"
