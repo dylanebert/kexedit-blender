@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 archive=$(realpath "${1:-/tmp/kexedit_authoring.zip}")
-taiga=$(realpath "${2:-$HOME/Downloads/KexEdit-Rides/Taiga/Taiga.kex}")
+taiga=$(realpath "${2:-$HOME/kex/strategy/kexedit/rides/taiga/Taiga.kex}")
 blender=$(realpath "$(command -v "${BLENDER:-blender}")")
 check=$(realpath "$(dirname "$0")/check-authoring-package.py")
 profile=$(mktemp -d /tmp/kexedit-authoring-check.XXXXXX)
