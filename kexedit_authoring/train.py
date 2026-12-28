@@ -2,9 +2,79 @@
 from math import cos, sin, tau
 
 import bpy
-from mathutils import Vector
+from bpy_extras.view3d_utils import location_3d_to_region_2d
+import gpu
+from gpu_extras.batch import batch_for_shader
+from mathutils import Matrix, Vector
 
 CAR_COUNT = 4
+CAR_COLOR = (1, .66, .24)
+
+
+def overview_marker(train, region, view, ui_scale):
+    # Use the evaluated output rather than sampling the pose table a second time.
+    # The placement modifier outputs an empty mesh for an unsolved tick.
+    if train.type != 'MESH' or not len(train.data.vertices):
+        return None
+    corners = [Vector(co) for co in train.bound_box]
+    center = (corners[0] + corners[6]) * .5
+
+    def project(co):
+        return location_3d_to_region_2d(region, view, train.matrix_world @ co)
+
+    point = project(center)
+    if point is None or not (0 <= point.x < region.width and 0 <= point.y < region.height):
+        return None
+    footprint = [project(co) for co in corners]
+    if any(p is None for p in footprint):
+        return None
+    radius = max((p - point).length for p in footprint) / ui_scale
+    # Leave a band for zoom and changes in train orientation, rather than
+    # switching the marker off as soon as a projected corner crosses a cutoff.
+    opacity = min(1, (52 - radius) / 20)
+    if opacity > 0:
+        return point, opacity
+
+
+class OverviewDrawing:
+    def __init__(self):
+        self.shader = self.disk = None
+
+    def draw(self, train, context):
+        if (not context.space_data.show_object_viewport_mesh
+                or not train.visible_get(view_layer=context.view_layer, viewport=context.space_data)):
+            return
+        region = context.region
+        ui_scale = context.preferences.system.ui_scale
+        marker = overview_marker(train.evaluated_get(context.evaluated_depsgraph_get()),
+                                 region, context.region_data, ui_scale)
+        if marker is None:
+            return
+        point, opacity = marker
+        if self.disk is None:
+            self.shader = gpu.shader.from_builtin('UNIFORM_COLOR')
+            rim = [(cos(i*tau/16), sin(i*tau/16)) for i in range(17)]
+            self.disk = batch_for_shader(self.shader, 'TRI_FAN', {'pos': [(0, 0), *rim]})
+        depth = gpu.state.depth_test_get()
+        blend = gpu.state.blend_get()
+        gpu.state.depth_test_set('NONE')
+        gpu.state.blend_set('ALPHA')
+        try:
+            with gpu.matrix.push_pop(), gpu.matrix.push_pop_projection():
+                gpu.matrix.load_projection_matrix(Matrix.Identity(4))
+                gpu.matrix.load_identity()
+                gpu.matrix.translate((2*point.x/region.width-1, 2*point.y/region.height-1, 0))
+                gpu.matrix.scale((2/region.width, 2/region.height, 1))
+                self.shader.bind()
+                gpu.matrix.scale_uniform(8.5*ui_scale)
+                self.shader.uniform_float('color', (.04, .03, .02, opacity))
+                self.disk.draw(self.shader)
+                gpu.matrix.scale_uniform(5.5/8.5)
+                self.shader.uniform_float('color', (*CAR_COLOR, opacity))
+                self.disk.draw(self.shader)
+        finally:
+            gpu.state.blend_set(blend)
+            gpu.state.depth_test_set(depth)
 
 
 def wire_box(mesh):
@@ -31,7 +101,7 @@ def wire_box(mesh):
     material = bpy.data.materials.get('car box')
     if material is None:
         material = bpy.data.materials.new('car box')
-        material.diffuse_color = (1, .66, .24, 1)
+        material.diffuse_color = (*CAR_COLOR, 1)
     mesh.update()
     mesh.materials.append(material)
 

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import bpy
 from bpy.app.handlers import persistent
 
-from . import assets, motion
+from . import assets, motion, train
 
 
 @dataclass
@@ -252,13 +252,16 @@ def _before_save(*_args):
     _schedule()
 
 
-def _draw_heartlines():
+_train_overview = train.OverviewDrawing()
+
+
+def _draw_overlays():
     context = bpy.context
     if not context.space_data.overlay.show_overlays:
         return
     for key, display in _displays.items():
         drawing = display.drawing or display.confirmed_drawing
-        if key[0] != context.scene.session_uid or drawing is None:
+        if key[0] != context.scene.session_uid:
             continue
         try:
             if (not _owns_ride(context.scene, display.author) or not display.author.visible_get(
@@ -266,7 +269,12 @@ def _draw_heartlines():
                 continue
         except ReferenceError:
             continue
-        drawing.draw(display.author)
+        if drawing is not None:
+            drawing.draw(display.author)
+        if context.space_data.overlay.show_extras:
+            obj = assets.owned(display.author, assets.TRAIN)
+            if obj is not None:
+                _train_overview.draw(obj, context)
 
 
 def _status(display):
@@ -304,7 +312,7 @@ def register():
     for handlers, callback in _handlers:
         handlers.append(callback)
     if not bpy.app.background:
-        _draw_handle = bpy.types.SpaceView3D.draw_handler_add(_draw_heartlines, (), 'WINDOW', 'POST_VIEW')
+        _draw_handle = bpy.types.SpaceView3D.draw_handler_add(_draw_overlays, (), 'WINDOW', 'POST_VIEW')
         bpy.types.GRAPH_HT_header.append(_draw_status)
         bpy.types.VIEW3D_HT_header.append(_draw_status)
     # Blender restricts bpy.data while enabling an extension.

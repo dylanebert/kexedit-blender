@@ -4,9 +4,10 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter
+from types import SimpleNamespace
 
 import bpy
-from mathutils import Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 package, *rides = sys.argv[sys.argv.index('--') + 1:]
 package = Path(package).resolve()
@@ -67,6 +68,16 @@ assert (Vector(line.lines[0][1]) - xyz(p[:3])).length < 1e-5
 line.update({})
 assert not line.lines
 
+# Project actual mesh bounds, independent of the heartline or original car mesh.
+def overview(train, scale, center=(0, 0), ui_scale=1):
+    obj = train.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    region = SimpleNamespace(width=800, height=600)
+    projection = Matrix.Diagonal((scale, scale, scale, 1))
+    projection.translation = (-scale*center[0], -scale*center[1], 0)
+    view = SimpleNamespace(perspective_matrix=projection)
+    return assets.cars.overview_marker(obj, region, view, ui_scale)
+
+
 # Use effective FPS (including fps_base), not the graph's frozen scale.
 # Frame 53 at 25 fps reaches tick 212 despite float32 time error.
 for rate, base, frame in ((24, 1.001, 0), (24, 1.001, 3), (24, 1.001, 48), (25, 1, 53)):
@@ -80,15 +91,24 @@ for rate, base, frame in ((24, 1.001, 0), (24, 1.001, 3), (24, 1.001, 48), (25, 
     expected = [xyz(Vector(p) + Quaternion((q[3], *q[:3])) @ Vector((source.x, source.z, -source.y)))
                 for p, q in result['cars'][tick]]
     assert all(any((v.co - e).length < .0002 for v in actual[:][::n]) for e in expected), (frame, tick)
+    xy = [(train.matrix_world @ v.co)[:2] for v in actual]
+    center = [(min(axis) + max(axis)) / 2 for axis in zip(*xy)]
+    point, opacity = overview(train, .001)
+    assert opacity == 1 and (point - Vector((400 + .4*center[0], 300 + .3*center[1]))).length < .001, frame
+radius = Vector((400*max(abs(x-center[0]) for x, _ in xy),
+                 300*max(abs(y-center[1]) for _, y in xy))).length
+assert abs(overview(train, 42/radius, center)[1] - .5) < .001
+assert overview(train, 42/radius, center, ui_scale=2)[1] == 1
+assert overview(train, 60/radius, center) is None, 'Marker should yield when zoomed in'
 scene.frame_set(-1)
-assert not evaluated(train).vertices
+assert not evaluated(train).vertices and overview(train, .001) is None
 scene.render.fps, scene.render.fps_base = timing[:2]
 scene.frame_set(12)
 
 replacement = bpy.data.meshes.new('artist car')
 replacement.from_pydata([(0, 0, 0), (1, 0, 0), (0, 1, 0)], [], [(0, 1, 2)])
 train.data = replacement
-assert len(evaluated(train).vertices) == 12
+assert len(evaluated(train).vertices) == 12 and overview(train, .001) is not None
 for obj in (heart, track, train):
     obj.hide_set(True)
     assert not obj.visible_get() and all(o.visible_get() for o in (heart, track, train) if o != obj)
@@ -124,7 +144,7 @@ assert heart.hide_get() and track.hide_get() and train.visible_get()
 assert track.data.materials[0] == paint and track.modifiers[0] == modifier
 assert (heart.data.splines[0].points[-1].co - old_endpoint).length > 1
 assert (track.data.vertices[-1].co - old_rail).length > 1
-assert not evaluated(train).vertices
+assert not evaluated(train).vertices and overview(train, .001) is None
 for count in (0, 1):
     assets.publish(scene, ride, dict(short, ticks=short['ticks'][:count], cars=[]))
     assert len(table.data.vertices) == count and not track.data.vertices
