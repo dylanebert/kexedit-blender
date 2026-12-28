@@ -234,6 +234,6 @@ def seed_assets(collection, ride):
             table.hide_set(True, view_layer=layer)
     table.hide_render = True
     blitz.seed(track)
-    cars.wire_box(train.data)
+    cars.proxy_car(train.data)
     cars.mount(train, table)
     return heart, table, track, train

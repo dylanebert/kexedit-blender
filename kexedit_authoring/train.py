@@ -1,6 +1,7 @@
 """Four placements for one replaceable, Y-forward / Z-up car mesh."""
 from math import cos, sin, tau
 
+import bmesh
 import bpy
 from bpy_extras.view3d_utils import location_3d_to_region_2d
 import gpu
@@ -77,27 +78,14 @@ class OverviewDrawing:
             gpu.state.depth_test_set(depth)
 
 
-def wire_box(mesh):
-    vertices, faces = [], []
-    corners = [Vector(((1 if i & 1 else -1)*.75,
-                       (1 if i & 2 else -1)*1.1,
-                       (1 if i & 4 else -1)*.675)) for i in range(8)]
-    for i, a in enumerate(corners):
-        for bit in (1, 2, 4):
-            if i & bit:
-                continue
-            b = corners[i | bit]
-            u = (b-a).normalized().orthogonal().normalized()
-            v = (b-a).normalized().cross(u)
-            start = len(vertices)
-            for p in (a, b):
-                for j in range(6):
-                    angle = j*tau/6
-                    vertices.append(p + .036*(u*cos(angle) + v*sin(angle)))
-            for j in range(6):
-                k = (j+1)%6
-                faces.append((start+j, start+k, start+6+k, start+6+j))
-    mesh.from_pydata(vertices, [], faces)
+def proxy_car(mesh):
+    car = bmesh.new()
+    try:
+        bmesh.ops.create_cube(car, size=2, matrix=Matrix.Diagonal((.75, 1, .675, 1)))
+        bmesh.ops.bevel(car, geom=list(car.edges), offset=.14, segments=2, affect='EDGES')
+        car.to_mesh(mesh)
+    finally:
+        car.free()
     material = bpy.data.materials.get('car box')
     if material is None:
         material = bpy.data.materials.new('car box')
