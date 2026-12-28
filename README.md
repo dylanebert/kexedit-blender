@@ -1,14 +1,18 @@
 # kexedit-blender
 
-author KexEdit rides with Blender’s Graph Editor. KexEdit Authoring targets Blender 5.3 on Linux x64 and installs separately from KexEdit Path.
+shape a roller coaster in Blender’s Graph Editor and see the track update in the 3D Viewport.
+
+KexEdit Authoring is a bridge between Blender’s F-Curves and the [KexEdit](https://github.com/dylanebert/kexedit) solver, not a port of the KexEdit editor.
 
 ## quick start
 
-Install `kexedit_authoring.zip` from Blender Preferences → Install from Disk. The solver and Blitz track helper are bundled.
+In Blender 5.3 on Linux x64, install `kexedit_authoring.zip` from Preferences → Install from Disk. The ZIP includes the solver and Blitz track helper. You don’t need KexEdit Path.
 
-In Object Mode, choose **Add → Curve → KexEdit Ride**, or **File → Import → KexEdit Ride (.kex)** for Taiga with its sibling `controls.json`. Edit Normal, Lateral and Roll in the Graph Editor and save the `.blend` to keep the keys.
+In Object Mode, choose **Add → Curve → KexEdit Ride**. To start from the Taiga example instead, put `controls.json` beside `Taiga.kex` and choose **File → Import → KexEdit Ride (.kex)**.
 
-Extend a new ride by moving or adding a final key later; imported Taiga keeps its original duration. Graph frames use the scene rate at creation. Changing the rate later preserves ride time but can desync the playhead from the train.
+Edit the Normal, Lateral and Roll curves and save the `.blend` to keep the keys.
+
+To extend a new ride, move the last key to a later frame or add a key beyond it. Imported Taiga keeps its original duration. Changing the scene frame rate after creating the curves preserves ride time but can put the playhead out of sync with the train.
 
 ## build and check
 
