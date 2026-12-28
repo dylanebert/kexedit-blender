@@ -260,21 +260,21 @@ def _draw_overlays():
     if not context.space_data.overlay.show_overlays:
         return
     for key, display in _displays.items():
-        drawing = display.drawing or display.confirmed_drawing
         if key[0] != context.scene.session_uid:
             continue
+        author = display.author
         try:
-            if (not _owns_ride(context.scene, display.author) or not display.author.visible_get(
-                    view_layer=context.view_layer, viewport=context.space_data)):
+            if not _owns_ride(context.scene, author):
                 continue
+            drawing = display.drawing or display.confirmed_drawing
+            if drawing is not None and author.visible_get(view_layer=context.view_layer, viewport=context.space_data):
+                drawing.draw(author)
+            if context.space_data.overlay.show_extras:
+                obj = assets.owned(author, assets.TRAIN)
+                if obj is not None:
+                    _train_overview.draw(obj, context)
         except ReferenceError:
             continue
-        if drawing is not None:
-            drawing.draw(display.author)
-        if context.space_data.overlay.show_extras:
-            obj = assets.owned(display.author, assets.TRAIN)
-            if obj is not None:
-                _train_overview.draw(obj, context)
 
 
 def _status(display):
