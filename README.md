@@ -12,11 +12,13 @@ Extend a new ride by moving or adding a final key later; imported Taiga keeps it
 
 ## build and check
 
-The build takes Python 3 and `zip`, with `curl` for release downloads. It needs no KexEdit checkout or compiler. By default it verifies the exact release tag and SHA-256 recorded in `runtime.lock`. No release is pinned yet; for joint development, explicitly supply a trusted local `kexedit-runtime-linux-x64.tar.gz` with `kexedit-solve`, `kexedit-blitz` and `THIRD_PARTY_NOTICES.txt` at its root:
+On Linux x64, build with Python 3, `zip` and `curl`. The build downloads the release named in `runtime.lock` and verifies its SHA-256. No KexEdit checkout or compiler is needed.
 
 ```sh
-KEXEDIT_RUNTIME_ARCHIVE=/path/to/kexedit-runtime-linux-x64.tar.gz sh build-authoring.sh
+sh build-authoring.sh
 sh checks/check-authoring-package.sh /tmp/kexedit_authoring.zip /path/to/Taiga.kex
 ```
+
+For joint development, set `KEXEDIT_RUNTIME_ARCHIVE=/path/to/kexedit-runtime-linux-x64.tar.gz` when running `sh build-authoring.sh`. This uses a trusted local archive instead of downloading or checking the release digest. The archive must contain `kexedit-solve`, `kexedit-blitz` and `THIRD_PARTY_NOTICES.txt` at its root.
 
 The check installs in a temporary Blender profile, edits and saves a ride, then reopens it in another process.

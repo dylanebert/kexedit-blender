@@ -12,10 +12,6 @@ trap 'rm -rf "$stage"' EXIT
 if [ -z "$archive" ]; then
     version=$(awk '$1 == "version" {if (++n > 1 || NF != 2) exit 1; print $2}' runtime.lock)
     sha256=$(awk '$1 == "sha256" {if (++n > 1 || NF != 2) exit 1; print $2}' runtime.lock)
-    if [ -z "$version" ] && [ -z "$sha256" ]; then
-        echo 'No KexEdit runtime release pinned; set KEXEDIT_RUNTIME_ARCHIVE to a local archive.' >&2
-        exit 1
-    fi
     if ! printf '%s\n' "$version" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' ||
        ! printf '%s\n' "$sha256" | grep -Eq '^[0-9a-f]{64}$'; then
         echo 'Invalid KexEdit release pin in runtime.lock.' >&2
