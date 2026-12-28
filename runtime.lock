@@ -1,0 +1,3 @@
+# No runtime release yet. Once published, record the exact release tag and digest:
+# version <release-tag>
+# sha256 <archive-sha256>

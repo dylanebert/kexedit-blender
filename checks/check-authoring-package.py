@@ -1,0 +1,125 @@
+"""Exercise the installed archive in two Blender background processes."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+
+import bpy
+
+
+phase, taiga_path = sys.argv[sys.argv.index('--') + 1:]
+module = 'bl_ext.user_default.kexedit_authoring'
+assert module in bpy.context.preferences.addons, 'Installed extension is not enabled'
+assert module in sys.modules, 'Enabled extension did not load'
+package = sys.modules[module]
+assets, motion, runtime = package.runtime.assets, package.motion, package.runtime
+installed = Path(os.environ['BLENDER_USER_RESOURCES']) / 'extensions/user_default/kexedit_authoring'
+for name, loaded in tuple(sys.modules.items()):
+    if name == module or name.startswith(module + '.'):
+        assert Path(loaded.__file__).resolve().is_relative_to(installed), name
+for helper in ('kexedit-solve', 'kexedit-blitz'):
+    assert os.access(installed / helper, os.X_OK), helper
+
+
+def settings():
+    scene = bpy.context.scene
+    return [scene.frame_start, scene.frame_end, scene.frame_current, scene.frame_subframe,
+            scene.use_preview_range, scene.frame_preview_start, scene.frame_preview_end,
+            scene.render.fps, scene.render.fps_base]
+
+
+def layout():
+    return {screen.name: sorted((a.type, a.ui_type, a.x, a.y, a.width, a.height) for a in screen.areas)
+            for screen in bpy.data.screens}
+
+
+def solved(author):
+    track = author[assets.TRACK].data
+    assert len(track.polygons) > 0, f'{author.name}: missing Blitz track'
+    assert len(author[assets.HEART].data.splines) > 0, f'{author.name}: missing heartline'
+    display = runtime._displays[runtime._key(bpy.context.scene, author)]
+    assert display.attempted == motion.signature(author), f'{author.name}: stale solve'
+    assert not display.verdict, (author.name, display.verdict)
+    document = motion.sample(author)
+    digest = hashlib.sha256(json.dumps(document, sort_keys=True).encode()).hexdigest()
+    return [digest, len(track.polygons), list(track.vertices[-1].co)]
+
+
+def refresh_background():
+    # Background Python runs without Blender's UI timer loop. Consume its scheduled work.
+    if bpy.app.timers.is_registered(runtime._refresh):
+        runtime._refresh()
+
+
+def edit(author):
+    normal = motion.curves(author).find(motion.path('Normal'))
+    key = normal.keyframe_points[1]
+    for point in (key.co, key.handle_left, key.handle_right):
+        point.y += 0.1
+    normal.update()
+    author.animation_data.action.update_tag()
+    bpy.context.view_layer.update()
+    refresh_background()
+
+
+def scene_authors():
+    return {obj.name: obj for obj in bpy.context.scene.objects if motion.is_author(obj)}
+
+
+blend = Path('authoring.blend').resolve()
+expected = Path('expected.json')
+if phase == 'create':
+    scene = bpy.context.scene
+    scene.frame_start, scene.frame_end = 7, 123
+    scene.frame_preview_start, scene.frame_preview_end = 11, 117
+    scene.use_preview_range = True
+    scene.render.fps, scene.render.fps_base = 30, 1.25
+    scene.frame_set(17, subframe=0.25)
+    original_settings, original_layout = settings(), layout()
+
+    assert bpy.ops.curve.kexedit_ride_add() == {'FINISHED'}
+    author = bpy.context.active_object
+    name = author.name
+    normal = motion.curves(author).find(motion.path('Normal'))
+    assert abs(normal.keyframe_points[1].co.x - 48) < 1e-5
+    original = solved(author)
+    assert bpy.ops.ed.undo_push(message='Before F-Curve edit') == {'FINISHED'}
+    edit(author)
+    edited = solved(author)
+    assert edited[0] != original[0], 'Edited key did not change authored samples'
+    assert edited[2] != original[2], 'Edited key did not change the solved Blitz mesh'
+    assert bpy.ops.ed.undo_push(message='After F-Curve edit') == {'FINISHED'}
+    assert bpy.ops.ed.undo() == {'FINISHED'}
+    bpy.context.view_layer.update()
+    refresh_background()
+    author = scene_authors()[name]
+    assert solved(author) == original, 'Blender undo did not restore samples and mesh'
+    edit(author)
+    assert solved(author) == edited
+
+    assert bpy.ops.import_scene.kexedit_ride(filepath=taiga_path) == {'FINISHED'}
+    taiga = bpy.context.active_object
+    source = json.loads(Path(taiga_path).read_bytes())
+    assert motion.sample(taiga)['lanes'] == source['lanes'], 'Taiga import changed baseline samples'
+    rides = {name: edited, taiga.name: solved(taiga)}
+    assert settings() == original_settings, 'Add, edit, undo or import changed scene frame settings'
+    assert layout() == original_layout, 'Add, edit, undo or import changed the editor layout'
+    assert bpy.ops.wm.save_as_mainfile(filepath=str(blend)) == {'FINISHED'}
+    expected.write_text(json.dumps(dict(rides=rides, new_author=name,
+                                        settings=original_settings, layout=original_layout)))
+else:
+    assert phase == 'reopen' and Path(bpy.data.filepath) == blend
+    observed = json.loads(expected.read_text())
+    assert settings() == observed['settings'], 'Reopen changed scene frame settings'
+    assert json.loads(json.dumps(layout())) == observed['layout'], 'Reopen changed the editor layout'
+    refresh_background()
+    authors = scene_authors()
+    assert {name: solved(author) for name, author in authors.items()} == observed['rides'], 'Reopened keys did not reproduce the saved rides'
+    author = authors[observed['new_author']]
+    edit(author)
+    replay = solved(author)
+    assert replay[0] != observed['rides'][author.name][0], 'Reopened keys were not editable'
+    assert replay[2] != observed['rides'][author.name][2], 'Reopened key edit did not update Blitz'
+    assert settings() == observed['settings'], 'Reopened key edit changed scene frame settings'
+print(f'Installed authoring check: {phase} passed')
