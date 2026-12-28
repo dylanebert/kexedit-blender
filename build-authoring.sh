@@ -37,14 +37,15 @@ from pathlib import Path
 
 archive, package = map(Path, sys.argv[1:])
 with tarfile.open(archive, 'r:gz') as runtime:
-    for name in ('kexedit-solve', 'kexedit-blitz'):
+    for name, mode in (('kexedit-solve', 0o755), ('kexedit-blitz', 0o755),
+                       ('THIRD_PARTY_NOTICES.txt', 0o644)):
         members = [entry for entry in runtime.getmembers() if entry.name == name]
         if len(members) != 1 or not members[0].isfile() or members[0].size == 0:
             sys.exit(f'{archive}: expected one nonempty regular file named {name} at the archive root')
         dest = package / name
         with runtime.extractfile(members[0]) as source, dest.open('wb') as target:
             shutil.copyfileobj(source, target)
-        dest.chmod(0o755)
+        dest.chmod(mode)
 PY
 cp kexedit_authoring/*.py kexedit_authoring/blender_manifest.toml "$stage/package/"
 (cd "$stage/package" && zip -q "$stage/kexedit_authoring.zip" ./*)

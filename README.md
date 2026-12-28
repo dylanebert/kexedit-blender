@@ -12,7 +12,7 @@ Extend a new ride by moving or adding a final key later; imported Taiga keeps it
 
 ## build and check
 
-The build takes Python 3 and `zip`, with `curl` for release downloads. It needs no KexEdit checkout or compiler. By default it verifies the exact release tag and SHA-256 recorded in `runtime.lock`. No release is pinned yet; for joint development, explicitly supply a trusted local `kexedit-runtime-linux-x64.tar.gz` with `kexedit-solve` and `kexedit-blitz` at its root:
+The build takes Python 3 and `zip`, with `curl` for release downloads. It needs no KexEdit checkout or compiler. By default it verifies the exact release tag and SHA-256 recorded in `runtime.lock`. No release is pinned yet; for joint development, explicitly supply a trusted local `kexedit-runtime-linux-x64.tar.gz` with `kexedit-solve`, `kexedit-blitz` and `THIRD_PARTY_NOTICES.txt` at its root:
 
 ```sh
 KEXEDIT_RUNTIME_ARCHIVE=/path/to/kexedit-runtime-linux-x64.tar.gz sh build-authoring.sh
