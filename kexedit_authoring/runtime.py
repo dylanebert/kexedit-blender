@@ -13,6 +13,8 @@ class Display:
     author: object
     attempted: object = None
     verdict: str = ''
+    stale: str = ''
+    not_updated: str = ''
     invalid_input: str = ''
     deferred: str = ''
     deferred_output: object = None
@@ -80,8 +82,19 @@ def _publish(display, result):
             assets.publish(scene, display.author, result, update_track=True)
     finally:
         _publishing = False
+    _output_status(display)
     display.verdict = _verdict(result)
     display.confirmed_drawing = _drawing(result)
+
+
+def _output_status(display):
+    legacy, unverified = assets.output_status(display.author)
+    def label(roles):
+        names = ', '.join('track mesh' if role == assets.TRACK else role for role in roles)
+        return f'Motion editable · No updates to: {names}' if names else ''
+
+    display.stale = label(legacy)
+    display.not_updated = label(unverified)
 
 
 def create(context, name, document):
@@ -144,7 +157,9 @@ def _update(display, editing):
     try:
         if not editing:
             display.clear_preview()
-            if signature != display.attempted:
+            if signature == display.attempted:
+                _output_status(display)
+            else:
                 if output := _busy_output(display.author):
                     display.deferred_output = output
                     display.deferred = f'return {output.name} to Object Mode to update the ride'
@@ -279,13 +294,15 @@ def _draw_overlays():
 
 def _status(display):
     verdict = display.preview_verdict if display.preview_key is not None else display.verdict
-    return display.invalid_input or display.deferred or verdict
+    return display.invalid_input or display.deferred or '; '.join(
+        filter(None, (verdict, display.stale, display.not_updated)))
 
 
 def _draw_status(header, context):
     scene, active = context.scene, context.active_object
     if scene is None or active is None:
         return
+    icon = 'ERROR'
     if motion.is_author(active) and not _owns_ride(scene, active):
         status = 'motion is not attached to a ride here; add or import a ride'
     else:
@@ -294,8 +311,10 @@ def _draw_status(header, context):
             display = next((d for d in _displays.values() if d.scene == scene and d.deferred
                             and d.deferred_output == active), None)
         status = _status(display) if display else ''
+        if display and status == display.not_updated:
+            icon = 'INFO'
     if status:
-        header.layout.label(text=status, icon='ERROR')
+        header.layout.label(text=status, icon=icon)
 
 
 _handlers = (

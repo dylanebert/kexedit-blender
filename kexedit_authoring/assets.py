@@ -1,5 +1,6 @@
 """Derived publication and independently removable Blender previews."""
 from math import atan2, tau
+from uuid import uuid4
 
 import bpy
 import gpu
@@ -13,6 +14,8 @@ TABLE, TRACK, TRAIN, HEART = 'solved samples', 'track', 'train', 'heartline'
 PATH_COLORS = (0xebdbb2, 0xcc241d, 0x6b9d65)
 _OWNER = '_kexedit_preview_owner'
 _DATA = '_kexedit_preview_data'
+_STAMP = '_kexedit_output_stamp'
+_TOKEN = '_kexedit_output_token'
 
 
 def owned(ride, key):
@@ -25,16 +28,51 @@ def owned(ride, key):
 def generated(ride, key):
     """Find the local output still using its original generated datablock."""
     obj = owned(ride, key)
-    if obj and obj.data and not obj.data.library and obj.get(_DATA) == obj.data:
+    if obj is None or (data := obj.data) is None or data.library or obj.get(_DATA) != data:
+        return None
+    # Ordinary ID copies drop asset metadata. Clipboard copies keep it but
+    # copy the token, without bringing unrelated ride objects into the scene.
+    token, stamp = ride.get(_TOKEN), obj.get(_STAMP)
+    if (token and stamp and data.get(_TOKEN) == token
+            and data.asset_data and data.asset_data.get(_STAMP) == stamp):
         return obj
     return None
+
+
+def output_status(ride):
+    """Distinguish deliberate replacement from a matching but unverified claim."""
+    legacy, unverified = [], []
+    for role in (HEART, TABLE, TRACK):
+        obj = owned(ride, role)
+        if obj is None or (data := obj.data) is None or obj.get(_DATA) != data:
+            continue
+        if _STAMP not in obj:
+            legacy.append(role)
+        elif not generated(ride, role):
+            unverified.append(role)
+    return legacy, unverified
+
+
+def _claim(obj):
+    data = obj.data
+    # Mesh and legacy Curve data are not shown in the standard Asset Browser.
+    # Keep their ordinary lifetime: marking an asset would add a fake user.
+    fake_user = data.use_fake_user
+    data.asset_mark()
+    data.use_fake_user = fake_user
+    # A new claim retires any old shared datablock without modifying it.
+    stamp = uuid4().hex
+    data.asset_data[_STAMP] = stamp
+    data[_TOKEN] = obj[_OWNER][_TOKEN]
+    obj[_STAMP] = stamp
+    obj[_DATA] = data
 
 
 def _detach(obj):
     # The object and its persistent ownership reference each count as a user.
     if obj.data.users > 2:
         obj.data = obj.data.copy()
-        obj[_DATA] = obj.data
+        _claim(obj)
 
 
 def link(collection, name, data):
@@ -172,7 +210,7 @@ class HeartlineDrawing:
 
 
 def publish(scene, ride, result, *, update_track=True):
-    heart, table = (generated(ride, key) for key in (HEART, TABLE))
+    heart, table = (generated(ride, role) for role in (HEART, TABLE))
     track = generated(ride, TRACK) if update_track else None
     for obj in (heart, table, track):
         if obj and obj.mode != 'OBJECT':
@@ -223,11 +261,14 @@ def seed_assets(collection, ride):
     curve.dimensions, curve.twist_mode, curve.use_path = '3D', 'MINIMUM', True
     heart = link(collection, HEART, curve)
     table, track, train = map(mesh_object, (TABLE, TRACK, TRAIN))
+    # A hidden, unused Action is an ID dependency Blender does not reuse on
+    # append. It can travel with copied data without instantiating objects.
+    ride[_TOKEN] = bpy.data.actions.new('.KexEdit output ownership')
     for name, obj in zip((HEART, TABLE, TRACK, TRAIN), (heart, table, track, train)):
         ride[name] = obj
         obj[_OWNER] = ride
         if name != TRAIN:
-            obj[_DATA] = obj.data
+            _claim(obj)
     for layer in bpy.context.scene.view_layers:
         layer.update()
         if table.name in layer.objects:
