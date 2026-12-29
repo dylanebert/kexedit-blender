@@ -14,10 +14,11 @@ assert module in bpy.context.preferences.addons, 'Installed extension is not ena
 assert module in sys.modules, 'Enabled extension did not load'
 package = sys.modules[module]
 assets, motion, runtime = package.runtime.assets, package.motion, package.runtime
-installed = Path(os.environ['BLENDER_USER_RESOURCES']) / 'extensions/user_default/kexedit_authoring'
+installed = (Path(os.environ['BLENDER_USER_RESOURCES']) / 'extensions/user_default/kexedit_authoring').resolve()
 for name, loaded in tuple(sys.modules.items()):
     if name == module or name.startswith(module + '.'):
-        assert Path(loaded.__file__).resolve().is_relative_to(installed), name
+        actual = Path(loaded.__file__).resolve()
+        assert actual.is_relative_to(installed), f'{name}: loaded {actual}, expected a file under {installed}'
 for helper in ('kexedit-solve', 'kexedit-blitz'):
     path = package._executables.helper_path(helper)
     expected_name = helper + ('.exe' if sys.platform == 'win32' else '')
@@ -116,7 +117,9 @@ if phase == 'create':
     expected.write_text(json.dumps(dict(rides=rides, new_author=name,
                                         settings=original_settings, layout=original_layout)))
 else:
-    assert phase == 'reopen' and Path(bpy.data.filepath) == blend
+    assert phase == 'reopen', phase
+    actual = Path(bpy.data.filepath).resolve()
+    assert actual == blend, f'Reopened {actual}, expected {blend}'
     observed = json.loads(expected.read_text())
     assert settings() == observed['settings'], 'Reopen changed scene frame settings'
     assert json.loads(json.dumps(layout())) == observed['layout'], 'Reopen changed the editor layout'
