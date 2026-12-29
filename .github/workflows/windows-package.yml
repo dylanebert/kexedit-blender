@@ -1,10 +1,7 @@
-name: Windows installed package draft
+name: Windows installed package
 
-# Dispatch requires a workflow on the default branch. Qualify the draft without landing it.
 on:
   workflow_dispatch:
-  push:
-    branches: [unit/blender-native]
 
 permissions:
   contents: read
