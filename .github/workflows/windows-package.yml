@@ -1,0 +1,66 @@
+name: Windows installed package draft
+
+# Dispatch requires a workflow on the default branch. Qualify the draft without landing it.
+on:
+  workflow_dispatch:
+  push:
+    branches: [unit/blender-native]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-runtime:
+    uses: dylanebert/kexedit/.github/workflows/test.yml@c1d62195bb14608f50c73b6d9283a7eafa29f42f
+    with:
+      windows_runtime_only: true
+
+  windows-package:
+    needs: windows-runtime
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: kexedit-runtime-windows-x64
+          path: ${{ runner.temp }}/runtime
+      - name: Verify runtime digest and build extension
+        run: |
+          $runtime = Join-Path $env:RUNNER_TEMP runtime
+          $env:KEXEDIT_RUNTIME_ARCHIVE = Join-Path $runtime 'kexedit-runtime-windows-x64.zip'
+          $sums = (Get-Content -Raw (Join-Path $runtime SHA256SUMS)).Trim()
+          if ($sums -notmatch '^([a-fA-F0-9]{64})  kexedit-runtime-windows-x64\.zip$') {
+            throw 'SHA256SUMS must name the Windows runtime ZIP.'
+          }
+          if ((Get-FileHash -Algorithm SHA256 $env:KEXEDIT_RUNTIME_ARCHIVE).Hash -ne $Matches[1]) {
+            throw 'KexEdit Windows runtime ZIP SHA-256 mismatch.'
+          }
+          New-Item -ItemType Directory out
+          python build-authoring.py --platform windows-x64 out/kexedit-blender-windows-x64.zip
+      - name: Download and verify Blender 5.3.0 x64
+        run: |
+          $name = 'blender-5.3.0-windows-x64'
+          $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
+          curl.exe --fail --silent --show-error --location --output $zip "https://mirrors.ocf.berkeley.edu/blender/release/Blender5.3/$name.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Blender download failed.' }
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne '3ac567a63d59d9934f7b9213bfb27ba05760e1fb366f8f55c381573ec3eabfa8') {
+            throw 'Blender ZIP SHA-256 mismatch.'
+          }
+          tar.exe -xf $zip -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw 'Blender ZIP extraction failed.' }
+          "BLENDER=$env:RUNNER_TEMP/$name/blender.exe" >> $env:GITHUB_ENV
+      - name: Validate, install, edit, and reopen a new ride
+        run: python checks/run-authoring-package.py out/kexedit-blender-windows-x64.zip --new-ride-only
+      - name: Write checked ZIP checksum
+        run: |
+          $name = 'kexedit-blender-windows-x64.zip'
+          $hash = (Get-FileHash -Algorithm SHA256 "out/$name").Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content -Encoding ascii out/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kexedit-blender-windows-x64
+          path: out/
+          if-no-files-found: error

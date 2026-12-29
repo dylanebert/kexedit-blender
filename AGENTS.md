@@ -8,13 +8,13 @@ Validation checks metadata only. For packaging, runtime or lifecycle changes, ru
 
 ## Build and check
 
-On Linux x64 with Python 3, `zip` and `curl`, run:
+Build with Python 3.11 or newer. The default target is `linux-x64`; it verifies the published runtime against `runtime.lock`. Use `--platform windows-x64` or `--platform macos-arm64` for those targets. Both require `KEXEDIT_RUNTIME_ARCHIVE` pointing to a trusted local archive. An override on any target bypasses the pinned download and digest check.
+
+The runtime archive contains `kexedit-solve`, `kexedit-blitz` and `THIRD_PARTY_NOTICES.txt` at its root. Use `.tar.gz` on Linux and macOS; use `.zip` with `.exe` helpers on Windows.
 
 ```sh
-sh build-authoring.sh
-sh checks/check-authoring-package.sh /tmp/kexedit-blender.zip /path/to/Taiga.kex
+python3 build-authoring.py
+sh checks/check-authoring-package.sh kexedit-blender-linux-x64.zip /path/to/Taiga.kex
 ```
 
-Keep the matching `controls.json` beside `Taiga.kex`. The check installs the ZIP, edits and saves a ride, then reopens it in another Blender process.
-
-The build verifies the published runtime against `runtime.lock`. For joint development only, set `KEXEDIT_RUNTIME_ARCHIVE` to a trusted local `.tar.gz` containing `kexedit-solve`, `kexedit-blitz` and `THIRD_PARTY_NOTICES.txt` at its root. This bypasses the download and digest check.
+On Linux and macOS, keep the matching `controls.json` beside `Taiga.kex`. On Windows, use `python checks/run-authoring-package.py kexedit-blender-windows-x64.zip --new-ride-only` without Taiga. Both checks validate and install the ZIP, edit and save a ride, then reopen it in a second Blender process. Set `BLENDER` to the native Blender executable if it is not on `PATH`.

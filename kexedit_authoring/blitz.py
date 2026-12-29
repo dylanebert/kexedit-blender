@@ -1,12 +1,11 @@
 """Bake the viewer's live Blitz assembly into one existing Blender mesh."""
 import json
-from pathlib import Path
-import subprocess
 
 import bpy
 import numpy as np
 
-HELPER = Path(__file__).resolve().with_name('kexedit-blitz')
+from ._executables import run_helper
+
 OWNERS = ('rail', 'spine', 'tie')
 
 
@@ -75,7 +74,7 @@ def prepare(result):
         return None
     payload = {k: result[k] for k in ('ticks', 'end', 'constants') if k in result}
     try:
-        run = subprocess.run([HELPER], input=json.dumps(payload).encode(), capture_output=True)
+        run = run_helper('kexedit-blitz', json.dumps(payload).encode())
         if run.returncode:
             raise ValueError(run.stderr.decode().strip())
         return bake(json.loads(run.stdout))

@@ -4,9 +4,10 @@ from functools import lru_cache
 import json
 import math
 from pathlib import Path
-import subprocess
 
 import bpy
+
+from ._executables import run_helper
 
 CHANNELS = {'pitch': ('Normal', 'normalG', (0.38, 0.79, 0.52)),
             'yaw': ('Lateral', 'lateralG', (1, 0.47, 0.39)),
@@ -272,11 +273,9 @@ def sample(obj):
 
 def solve(document, *, preview=False):
     """Solve in the packaged native transport; preview skips tick and car rows."""
-    command = [Path(__file__).with_name('kexedit-solve')]
-    if preview:
-        command.append('--preview')
+    args = ('--preview',) if preview else ()
     try:
-        result = subprocess.run(command, input=encode(document).encode(), capture_output=True)
+        result = run_helper('kexedit-solve', encode(document).encode(), *args)
     except OSError as error:
         raise ValueError(f'Cannot start the bundled ride solver: {error}') from error
     if result.returncode:

@@ -8,7 +8,7 @@ import sys
 import bpy
 
 
-phase, taiga_path = sys.argv[sys.argv.index('--') + 1:]
+phase, *taiga_paths = sys.argv[sys.argv.index('--') + 1:]
 module = 'bl_ext.user_default.kexedit_authoring'
 assert module in bpy.context.preferences.addons, 'Installed extension is not enabled'
 assert module in sys.modules, 'Enabled extension did not load'
@@ -19,7 +19,11 @@ for name, loaded in tuple(sys.modules.items()):
     if name == module or name.startswith(module + '.'):
         assert Path(loaded.__file__).resolve().is_relative_to(installed), name
 for helper in ('kexedit-solve', 'kexedit-blitz'):
-    assert os.access(installed / helper, os.X_OK), helper
+    path = package._executables.helper_path(helper)
+    expected_name = helper + ('.exe' if sys.platform == 'win32' else '')
+    assert path.samefile(installed / expected_name) and path.is_file(), path
+    if sys.platform != 'win32':
+        assert os.access(path, os.X_OK), path
 
 
 def settings():
@@ -98,11 +102,14 @@ if phase == 'create':
     edit(author)
     assert solved(author) == edited
 
-    assert bpy.ops.import_scene.kexedit_ride(filepath=taiga_path) == {'FINISHED'}
-    taiga = bpy.context.active_object
-    source = json.loads(Path(taiga_path).read_bytes())
-    assert motion.sample(taiga)['lanes'] == source['lanes'], 'Taiga import changed baseline samples'
-    rides = {name: edited, taiga.name: solved(taiga)}
+    rides = {name: edited}
+    if taiga_paths:
+        taiga_path, = taiga_paths
+        assert bpy.ops.import_scene.kexedit_ride(filepath=taiga_path) == {'FINISHED'}
+        taiga = bpy.context.active_object
+        source = json.loads(Path(taiga_path).read_bytes())
+        assert motion.sample(taiga)['lanes'] == source['lanes'], 'Taiga import changed baseline samples'
+        rides[taiga.name] = solved(taiga)
     assert settings() == original_settings, 'Add, edit, undo or import changed scene frame settings'
     assert layout() == original_layout, 'Add, edit, undo or import changed the editor layout'
     assert bpy.ops.wm.save_as_mainfile(filepath=str(blend)) == {'FINISHED'}
