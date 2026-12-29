@@ -9,3 +9,5 @@ shape a roller coaster by editing force and roll curves in Blender’s Graph Edi
 3. in Object Mode, choose **Add → Curve → KexEdit Ride**
 4. hover over the Timeline and press **Shift F6** to open the Graph Editor. press **Home** to frame the curves
 5. drag the middle key on the green **Normal** curve up to bend the path. release to rebuild the track
+
+extension: gpl-3.0-or-later, see [`LICENSE`](LICENSE). first-party code in `kexedit-solve` and `kexedit-blitz`: mit, see [`LICENSE-RUNTIME`](LICENSE-RUNTIME). third-party terms are in `THIRD_PARTY_NOTICES.txt` in the zip.

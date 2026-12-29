@@ -90,7 +90,7 @@ def build(platform, output, local_archive):
         archive = Path(local_archive) if local_archive else pinned_runtime(stage)
         unpack_runtime(archive, package, platform)
         extension = ROOT / 'kexedit_authoring'
-        for source in (ROOT / 'LICENSE', ROOT / 'RUNTIME-LICENSE.txt', *extension.glob('*.py')):
+        for source in (ROOT / 'LICENSE', ROOT / 'LICENSE-RUNTIME', *extension.glob('*.py')):
             shutil.copyfile(source, package / source.name)
         manifest = (extension / 'blender_manifest.toml').read_text(encoding='utf-8')
         manifest, count = re.subn(r'^platforms = .*$', f'platforms = ["{platform}"]', manifest, flags=re.M)
