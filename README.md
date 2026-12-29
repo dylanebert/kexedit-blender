@@ -1,28 +1,32 @@
-# kexedit-blender
+# KexEdit for Blender
 
-shape a roller coaster in Blender’s Graph Editor and see the track update in the 3D Viewport.
+Shape a roller coaster in your Blender scene by adjusting the forces riders feel and how fast the train rolls. Drag a keyframe in the Graph Editor to preview the path. Confirm the edit to rebuild the track, then scrub the timeline to see the train follow it.
 
-KexEdit Authoring is a bridge between Blender’s F-Curves and the [KexEdit](https://github.com/dylanebert/kexedit) solver, not a port of the KexEdit editor.
+## Install
 
-## quick start
+For **Blender 5.3 on Linux x64**. No separate KexEdit installation is needed.
 
-In Blender 5.3 on Linux x64, install `kexedit_authoring.zip` from Preferences → Install from Disk. The ZIP includes the solver and Blitz track helper. You don’t need KexEdit Path.
+1. Download `kexedit-blender.zip` from [Releases](https://github.com/dylanebert/kexedit-blender/releases). Leave it zipped
+2. In Blender, open **Edit → Preferences → Get Extensions**
+3. Open the menu in the upper right, choose **Install from Disk** and select the ZIP
 
-In Object Mode, choose **Add → Curve → KexEdit Ride**. To start from the Taiga example instead, put `controls.json` beside `Taiga.kex` and choose **File → Import → KexEdit Ride (.kex)**.
+## Shape your first ride
 
-Edit the Normal, Lateral and Roll curves and save the `.blend` to keep the keys.
+Set your scene’s frame rate before adding the ride. The train follows scene time in seconds, but the keyframes stay on their original frames if you change the frame rate later.
 
-To extend a new ride, move the last key to a later frame or add a key beyond it. Imported Taiga keeps its original duration. Changing the scene frame rate after creating the curves preserves ride time but can put the playhead out of sync with the train.
+1. In the 3D Viewport, switch to Object Mode and choose **Add → Curve → KexEdit Ride**. A straight ride appears with **motion controls** selected
+2. Move the pointer over the Timeline and press **Shift F6** to turn it into a Graph Editor. Drag its top edge up for more room
+3. With the pointer over the graph, press **Home** to frame the curves. Select the middle keyframe on the green **Normal** curve
+4. Press **G**, then **Y**, and move the mouse up or down. Click to confirm or press **Esc** to cancel
 
-## build and check
+**Normal** controls the force riders feel through the seat. **Lateral** controls the sideways force. **Roll** sets how fast the train rolls, not its angle.
 
-On Linux x64, build with Python 3, `zip` and `curl`. The build downloads the release named in `runtime.lock` and verifies its SHA-256. No KexEdit checkout or compiler is needed.
+A new ride lasts four seconds. To extend it, move the rightmost keyframe farther right or add a keyframe beyond it.
 
-```sh
-sh build-authoring.sh
-sh checks/check-authoring-package.sh /tmp/kexedit_authoring.zip /path/to/Taiga.kex
-```
+Save the `.blend` to keep your curves. To edit them again, select **motion controls** in the Outliner.
 
-For joint development, set `KEXEDIT_RUNTIME_ARCHIVE=/path/to/kexedit-runtime-linux-x64.tar.gz` when running `sh build-authoring.sh`. This uses a trusted local archive instead of downloading or checking the release digest. The archive must contain `kexedit-solve`, `kexedit-blitz` and `THIRD_PARTY_NOTICES.txt` at its root.
+## Can I import a ride?
 
-The check installs in a temporary Blender profile, edits and saves a ride, then reopens it in another process.
+Only the Taiga v6 example is supported. Its files aren’t included. If you already have `Taiga.kex` and its matching `controls.json`, put them in the same folder and choose **File → Import → KexEdit Ride (.kex)**.
+
+You can edit the imported curves but can’t extend the ride or export a `.kex` file.

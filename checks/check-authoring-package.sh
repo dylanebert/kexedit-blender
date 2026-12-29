@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-archive=$(realpath "${1:-/tmp/kexedit_authoring.zip}")
+archive=$(realpath "${1:-/tmp/kexedit-blender.zip}")
 taiga=$(realpath "${2:-$HOME/kex/strategy/kexedit/rides/taiga/Taiga.kex}")
 blender=$(realpath "$(command -v "${BLENDER:-blender}")")
 check=$(realpath "$(dirname "$0")/check-authoring-package.py")

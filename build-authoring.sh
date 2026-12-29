@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-output=$(realpath -m "${1:-/tmp/kexedit_authoring.zip}")
+output=$(realpath -m "${1:-/tmp/kexedit-blender.zip}")
 [ "$(uname -s):$(uname -m)" = Linux:x86_64 ] || { echo 'Linux x64 required' >&2; exit 1; }
 archive=${KEXEDIT_RUNTIME_ARCHIVE:-}
 if [ -n "$archive" ]; then
@@ -44,6 +44,6 @@ with tarfile.open(archive, 'r:gz') as runtime:
         dest.chmod(mode)
 PY
 cp LICENSE RUNTIME-LICENSE.txt kexedit_authoring/*.py kexedit_authoring/blender_manifest.toml "$stage/package/"
-(cd "$stage/package" && zip -q "$stage/kexedit_authoring.zip" ./*)
-mv -T "$stage/kexedit_authoring.zip" "$output"
+(cd "$stage/package" && zip -q "$stage/package.zip" ./*)
+mv -T "$stage/package.zip" "$output"
 printf '%s\n' "$output"
