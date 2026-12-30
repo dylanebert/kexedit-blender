@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   windows-runtime:
-    uses: dylanebert/kexedit/.github/workflows/test.yml@350c3f56572b9be4ca75a4b0727b45af05551f3c
+    uses: dylanebert/kexedit/.github/workflows/test.yml@c2e07bad78af91c142062cf9e40217e64d8e3258
     with:
       windows_runtime_only: true
 

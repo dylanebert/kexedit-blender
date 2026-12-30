@@ -24,7 +24,7 @@ class KEXEDIT_OT_add_ride(bpy.types.Operator):
 class KEXEDIT_OT_import_ride(bpy.types.Operator, ImportHelper):
     bl_idname = 'import_scene.kexedit_ride'
     bl_label = 'KexEdit Ride (.kex)'
-    bl_description = 'Import the supported Taiga ride with its matching controls.json beside it'
+    bl_description = 'Import a sampled or legacy KexEdit ride with editable force and roll curves'
     bl_options = {'UNDO'}
 
     filename_ext = '.kex'

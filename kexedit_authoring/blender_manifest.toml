@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "kexedit_authoring"
-version = "1.0.0"
+version = "1.0.1"
 name = "KexEdit for Blender"
 tagline = "Shape a roller coaster with curves in the Graph Editor"
 maintainer = "KexEdit"
