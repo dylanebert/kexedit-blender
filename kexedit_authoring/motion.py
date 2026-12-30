@@ -40,27 +40,49 @@ TAIGA_START, TAIGA_END = 182, 5938
 
 
 def load_ride(filepath):
-    """Read a copy of the accepted Taiga v6 ride and its sibling controls.json.
-
-    The native curves use cubic smoothstep, including on the four skewed spans.
-    The archived skew is preserved in the samples, not exposed as a curve control:
-    edits add the change in Blender's curve evaluation to those exact samples.
-    """
+    """Build curves from modern samples. Keep the original values until edited."""
     file = Path(filepath)
     try:
-        document = json.loads(file.read_bytes())
-        if (document['version'] != 6 or document.get('kex', 1) != 1
-                or document['length'] != 9646):
-            raise ValueError('expected the accepted Taiga v6 format')
-        controls = json.loads(file.with_name('controls.json').read_bytes())
-        if controls.keys() != CHANNELS.keys():
-            raise ValueError('expected sparse Taiga Normal, Lateral and Roll controls')
-        specs = {lane: taiga_specs(document['lanes'][lane], controls[lane], quantity)
-                 for lane, (_, quantity, _) in CHANNELS.items()}
+        payload = file.read_bytes()
+        warning = ''
+        if not payload.lstrip().startswith(b'{'):
+            result = run_helper('kexedit-solve', payload, '--import')
+            warning = result.stderr.decode(errors='replace').strip()
+            if result.returncode:
+                raise ValueError(warning or 'Ride import failed')
+            payload = result.stdout
+        document = json.loads(payload)
+        if document['version'] != 6 or document.get('kex', 1) != 1:
+            raise ValueError('expected a sampled v6 ride')
+        controls_file = file.with_name('controls.json')
+        if document['length'] == 9646 and controls_file.is_file():
+            controls = json.loads(controls_file.read_bytes())
+            if controls.keys() != CHANNELS.keys():
+                raise ValueError('expected sparse Taiga Normal, Lateral and Roll controls')
+            specs = {lane: taiga_specs(document['lanes'][lane], controls[lane], quantity)
+                     for lane, (_, quantity, _) in CHANNELS.items()}
+            interval = (TAIGA_START, TAIGA_END)
+        else:
+            specs = {lane: sampled_specs(document['lanes'][lane], quantity)
+                     for lane, (_, quantity, _) in CHANNELS.items()}
+            interval = (0, document['length'])
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
         raise ValueError(f'Cannot load {file}: {error}') from error
-    return dict(name=file.stem, source=document, specs=specs,
+    return dict(name=file.stem, source=document, specs=specs, warning=warning, interval=interval,
                 **{key: document[key] for key in ('initial', 'constants', 'length')})
+
+
+def sampled_specs(regions, quantity):
+    # Adjacent spans share one editable endpoint. Preserve the exact samples
+    # between controls with the same reference-delta edit used for Taiga.
+    points = {}
+    for region in regions:
+        if region['quantity'] == quantity:
+            points.setdefault(region['start'], region['values'][0])
+            points[region['end']] = region['values'][-1]
+    if not points:
+        raise ValueError(f'No {quantity} samples to edit')
+    return bezier_specs(list(points.items()))
 
 
 def taiga_specs(regions, keys, quantity):
@@ -146,10 +168,10 @@ def seed(collection, ride, *, fps=100):
         fc.update()
         fc.select = True
         if source is not None:
-            references[lane] = evaluate(fc, TAIGA_START, TAIGA_END, scale)
+            references[lane] = evaluate(fc, *ride['interval'], scale)
     if source is not None:
         # Persist the reference with the object, without float conversion through ID properties.
-        obj[_IMPORT] = encode(dict(source=source, references=references))
+        obj[_IMPORT] = encode(dict(source=source, references=references, interval=ride['interval']))
     return obj
 
 
@@ -250,14 +272,17 @@ def sample(obj):
     for lane, fc in fcs.items():
         _, quantity, _ = CHANNELS[lane]
         if imported is not None:
-            current = evaluate(fc, TAIGA_START, TAIGA_END, scale)
+            first, last = data.get('interval', (TAIGA_START, TAIGA_END))
+            current = evaluate(fc, first, last, scale)
             reference = data['references'][lane]
             if current != reference:
                 delta = [a - b for a, b in zip(current, reference)]
                 for region in lanes[lane]:
+                    if region['quantity'] != quantity:
+                        continue
                     start, end = region['start'], region['end']
-                    for tick in range(max(start, TAIGA_START), min(end, TAIGA_END)):
-                        change = delta[tick - TAIGA_START]
+                    for tick in range(max(start, first), min(end, last)):
+                        change = delta[tick - first]
                         if change:
                             region['values'][tick - start] += change
         else:

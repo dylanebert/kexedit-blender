@@ -111,6 +111,21 @@ if phase == 'create':
         source = json.loads(Path(taiga_path).read_bytes())
         assert motion.sample(taiga)['lanes'] == source['lanes'], 'Taiga import changed baseline samples'
         rides[taiga.name] = solved(taiga)
+
+        # Without the sidecar, boundaries still identify independent edits.
+        sampled = Path('sampled.kex')
+        sampled.write_bytes(Path(taiga_path).read_bytes())
+        ride = motion.load_ride(sampled)
+        spans = source['lanes']['pitch']
+        normal = [r for r in spans if r['quantity'] == 'normalG']
+        assert list(ride['specs']['pitch']) == [normal[0]['start'], *(r['end'] for r in normal)]
+        obj = motion.seed(bpy.context.scene.collection, ride)
+        curve = motion.author_curves(obj)['pitch']
+        curve.keyframe_points[2].co.y += 0.25
+        curve.update()
+        after = motion.sample(obj)['lanes']['pitch']
+        assert [a for a, b in zip(spans, after) if a != b] == normal[1:3], 'Edit escaped its two adjacent spans'
+        bpy.data.objects.remove(obj, do_unlink=True)
     assert settings() == original_settings, 'Add, edit, undo or import changed scene frame settings'
     assert layout() == original_layout, 'Add, edit, undo or import changed the editor layout'
     assert bpy.ops.wm.save_as_mainfile(filepath=str(blend)) == {'FINISHED'}

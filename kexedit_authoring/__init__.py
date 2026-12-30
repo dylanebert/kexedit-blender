@@ -41,7 +41,10 @@ class KEXEDIT_OT_import_ride(bpy.types.Operator, ImportHelper):
 
 def _open(operator, context, name, document):
     try:
-        status = runtime.create(context, name, document())
+        ride = document()
+        status = runtime.create(context, name, ride)
+        if ride.get('warning'):
+            operator.report({'WARNING'}, ride['warning'])
     except (OSError, ValueError, RuntimeError) as error:
         operator.report({'ERROR'}, str(error))
         return {'CANCELLED'}
