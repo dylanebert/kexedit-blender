@@ -14,10 +14,12 @@ The runtime archive contains `kexedit-solve`, `kexedit-blitz` and `THIRD_PARTY_N
 
 ```sh
 python3 build-authoring.py
-sh checks/check-authoring-package.sh kexedit-blender-linux-x64.zip /path/to/Taiga.kex
+python3 checks/run-authoring-package.py kexedit-blender-linux-x64.zip --taiga /path/to/Taiga.kex
 ```
 
-On Linux and macOS, keep the matching `controls.json` beside `Taiga.kex`. On Windows, use `python checks/run-authoring-package.py kexedit-blender-windows-x64.zip --new-ride-only` without Taiga. Both checks validate and install the ZIP, edit and save a ride, then reopen it in a second Blender process. Set `BLENDER` to the native Blender executable if it is not on `PATH`.
+Keep the matching `controls.json` beside `Taiga.kex`. On Windows, use `python checks/run-authoring-package.py kexedit-blender-windows-x64.zip --new-ride-only`.
+
+The check validates and installs the ZIP, edits and saves a ride, then reopens it in a second Blender process. Set `BLENDER` to the native Blender executable if it is not on `PATH`.
 
 For Ride menu changes, set `profile` to the temporary directory printed by the installed check. On an isolated display with Blender 5.3’s default English layout and 100% UI scale, run:
 
