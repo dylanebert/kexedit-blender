@@ -1,7 +1,6 @@
 """Assemble a Blender extension ZIP from a platform's runtime archive."""
 import argparse
 from contextlib import contextmanager
-import hashlib
 import os
 from pathlib import Path
 import re
@@ -9,31 +8,11 @@ import shutil
 import stat
 import tarfile
 import tempfile
-from urllib.request import urlretrieve
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
 LINUX = 'linux-x64'
 PLATFORMS = (LINUX, 'windows-x64', 'macos-arm64')
-
-
-def pinned_runtime(directory):
-    fields = (ROOT / 'runtime.lock').read_text().splitlines()
-    for key, pattern in (('version', r'v?[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?'),
-                         ('sha256', r'[0-9a-f]{64}')):
-        values = [line.split()[1:] for line in fields if line.split()[:1] == [key]]
-        if len(values) != 1 or len(values[0]) != 1 or not re.fullmatch(pattern, values[0][0]):
-            raise ValueError('Invalid KexEdit release pin in runtime.lock.')
-        if key == 'version':
-            version = values[0][0]
-        else:
-            digest = values[0][0]
-    archive = directory / 'kexedit-runtime-linux-x64.tar.gz'
-    urlretrieve(f'https://github.com/dylanebert/kexedit/releases/download/{version}/{archive.name}', archive)
-    with archive.open('rb') as source:
-        if hashlib.file_digest(source, 'sha256').hexdigest() != digest:
-            raise ValueError('KexEdit runtime SHA-256 mismatch.')
-    return archive
 
 
 def matches_platform(helper, platform):
@@ -80,15 +59,14 @@ def runtime_members(archive, platform):
 
 
 def build(platform, output, local_archive):
-    if not local_archive and platform != LINUX:
+    if not local_archive:
         raise ValueError(f'{platform} requires KEXEDIT_RUNTIME_ARCHIVE (trusted local archive).')
     output = output.resolve()
     with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
         stage = Path(scratch)
         package = stage / 'package'
         package.mkdir()
-        archive = Path(local_archive) if local_archive else pinned_runtime(stage)
-        unpack_runtime(archive, package, platform)
+        unpack_runtime(Path(local_archive), package, platform)
         extension = ROOT / 'kexedit_authoring'
         for source in (ROOT / 'LICENSE', ROOT / 'LICENSE-RUNTIME', *extension.glob('*.py')):
             shutil.copyfile(source, package / source.name)

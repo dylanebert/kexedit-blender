@@ -229,6 +229,8 @@ def publish(scene, ride, result, *, update_track=True):
         if obj and obj.mode != 'OBJECT':
             raise ValueError(f'Exit {obj.mode.lower()} mode on {obj.name} to update the ride')
     geometry = blitz.prepare(result) if track else None
+    # Keep mesh and curve coordinates local, including the train's sampled poses.
+    ride.location = blender_axes(np.asarray(result['origin']))
     ticks = result['ticks']
     p = blender_axes(np.asarray([t[0] for t in ticks], np.float32).reshape(-1, 3))
     q = np.asarray([t[1] for t in ticks], np.float32).reshape(-1, 4)
@@ -278,6 +280,7 @@ def seed_assets(collection, ride):
     # append. It can travel with copied data without instantiating objects.
     ride[_TOKEN] = bpy.data.actions.new('.KexEdit output ownership')
     for name, obj in zip((HEART, TABLE, TRACK, TRAIN), (heart, table, track, train)):
+        obj.parent = ride
         ride[name] = obj
         obj[_OWNER] = ride
         if name != TRAIN:

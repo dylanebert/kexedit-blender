@@ -119,6 +119,8 @@ modifier = track.modifiers.new('artist bevel', 'BEVEL')
 modifier.show_viewport = False
 old_endpoint = points[-1].co.copy()
 old_rail = track.data.vertices[-1].co.copy()
+old_heart_world = heart.matrix_world @ old_endpoint.xyz
+old_rail_world = track.matrix_world @ old_rail
 try:
     assets.publish(scene, ride, dict(result, ticks=[rows[0], rows[0]]))
 except ValueError as error:
@@ -142,8 +144,10 @@ assert track.data.vertices[-1].co == old_rail
 assets.publish(scene, ride, short)
 assert heart.hide_get() and track.hide_get() and train.visible_get()
 assert track.data.materials[0] == paint and track.modifiers[0] == modifier
-assert (heart.data.splines[0].points[-1].co - old_endpoint).length > 1
-assert (track.data.vertices[-1].co - old_rail).length > 1
+bpy.context.view_layer.update()
+assert (heart.matrix_world @ heart.data.splines[0].points[-1].co.xyz - old_heart_world).length > 1
+assert (track.matrix_world @ track.data.vertices[-1].co - old_rail_world).length > 1
+assert heart.data.splines[0].points[-1].co.xyz == xyz(short['ticks'][-1][0])
 assert not evaluated(train).vertices and overview(train, .001) is None
 for count in (0, 1):
     assets.publish(scene, ride, dict(short, ticks=short['ticks'][:count], cars=[]))

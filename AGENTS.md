@@ -8,11 +8,12 @@ Validation checks metadata only. For packaging, runtime or lifecycle changes, ru
 
 ## Build and check
 
-Build with Python 3.11 or newer. The default target is `linux-x64`; it verifies the published runtime against `runtime.lock`. Use `--platform windows-x64` or `--platform macos-arm64` for those targets. Both require `KEXEDIT_RUNTIME_ARCHIVE` pointing to a trusted local archive. An override on any target bypasses the pinned download and digest check.
+Build with Python 3.11 or newer. Set `KEXEDIT_RUNTIME_ARCHIVE` to a trusted local archive built with KexEdit’s `bash scripts/package-runtime.sh build-runtime`. The default target is `linux-x64`; use `--platform windows-x64` or `--platform macos-arm64` for those targets.
 
 The runtime archive contains `kexedit-solve`, `kexedit-blitz` and `THIRD_PARTY_NOTICES.txt` at its root. Use `.tar.gz` on Linux and macOS; use `.zip` with `.exe` helpers on Windows.
 
 ```sh
+export KEXEDIT_RUNTIME_ARCHIVE=/path/to/build-runtime/kexedit-runtime-linux-x64.tar.gz
 python3 build-authoring.py
 python3 checks/run-authoring-package.py kexedit-blender-linux-x64.zip --taiga /path/to/Taiga.kex
 ```

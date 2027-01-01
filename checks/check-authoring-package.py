@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 import bpy
+from mathutils import Vector
 
 
 phase, *taiga_paths = sys.argv[sys.argv.index('--') + 1:]
@@ -47,6 +48,12 @@ def solved(author):
     assert display.attempted == motion.signature(author), f'{author.name}: stale solve'
     assert not display.verdict, (author.name, display.verdict)
     document = motion.sample(author)
+    x, y, z = document['initial']['position']
+    origin = Vector((x, -z, y))
+    bpy.context.view_layer.update()
+    for role in (assets.HEART, assets.TABLE, assets.TRACK, assets.TRAIN):
+        assert author[role].matrix_world.translation == origin, (author.name, role, origin)
+    assert author[assets.TABLE].data.vertices[0].co.length == 0, 'Placement baked into local geometry'
     digest = hashlib.sha256(json.dumps(document, sort_keys=True).encode()).hexdigest()
     return [digest, len(track.polygons), list(track.vertices[-1].co)]
 
