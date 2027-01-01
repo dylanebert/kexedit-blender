@@ -53,11 +53,8 @@ def load_ride(filepath):
         payload = file.read_bytes()
         warning = ''
         if not payload.lstrip().startswith(b'{'):
-            result = run_helper('kexedit-solve', payload, '--import')
-            warning = result.stderr.decode(errors='replace').strip()
-            if result.returncode:
-                raise ValueError(warning or 'Ride import failed')
-            payload = result.stdout
+            payload, warning = run_helper('kexedit-solve', payload, '--import',
+                                          fallback='Ride import failed')
         document = json.loads(payload)
         if document['version'] != 6 or document.get('kex', 1) != 1:
             raise ValueError('expected a sampled v6 ride')
@@ -471,12 +468,10 @@ def solve(document, *, preview=False):
     """Solve in the packaged native transport; preview skips tick and car rows."""
     args = ('--preview',) if preview else ()
     try:
-        result = run_helper('kexedit-solve', encode(document).encode(), *args)
+        output, _ = run_helper('kexedit-solve', encode(document).encode(), *args,
+                               fallback='Ride solver exited with status {status}')
     except OSError as error:
         raise ValueError(f'Cannot start the bundled ride solver: {error}') from error
-    if result.returncode:
-        reason = result.stderr.decode(errors='replace').strip()
-        raise ValueError(reason or f'Ride solver exited with status {result.returncode}')
-    solved = json.loads(result.stdout)
+    solved = json.loads(output)
     solved['constants'] = document['constants']
     return solved

@@ -74,10 +74,8 @@ def prepare(result):
         return None
     payload = {k: result[k] for k in ('ticks', 'end', 'constants') if k in result}
     try:
-        run = run_helper('kexedit-blitz', json.dumps(payload).encode())
-        if run.returncode:
-            raise ValueError(run.stderr.decode().strip())
-        return bake(json.loads(run.stdout))
+        output, _ = run_helper('kexedit-blitz', json.dumps(payload).encode())
+        return bake(json.loads(output))
     except (OSError, ValueError) as error:
         raise ValueError(f'Cannot build track: {error}') from error
 

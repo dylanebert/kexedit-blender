@@ -10,11 +10,15 @@ def helper_path(name):
     return Path(__file__).resolve().with_name(name + suffix)
 
 
-def run_helper(name, payload, *args):
+def run_helper(name, payload, *args, fallback='Helper exited with status {status}'):
     # Both Windows helpers are console executables; leave Blender's UI undisturbed.
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0
-    return subprocess.run([helper_path(name), *args], input=payload, capture_output=True,
-                          creationflags=flags)
+    result = subprocess.run([helper_path(name), *args], input=payload, capture_output=True,
+                            creationflags=flags)
+    diagnostic = result.stderr.decode(errors='replace').strip()
+    if result.returncode:
+        raise ValueError(diagnostic or fallback.format(status=result.returncode))
+    return result.stdout, diagnostic
 
 
 def prepare():
