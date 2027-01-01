@@ -136,12 +136,6 @@ def _editing(scene):
                for op in window.modal_operators)
 
 
-def _busy_output(author):
-    outputs = [assets.generated(author, role) for role in (assets.HEART, assets.TABLE, assets.TRACK)]
-    outputs.append(assets.owned(author, assets.TRAIN))
-    return next((obj for obj in outputs if obj and obj.mode != 'OBJECT'), None)
-
-
 def _update(display, editing):
     try:
         signature = motion.signature(display.author)
@@ -159,7 +153,7 @@ def _update(display, editing):
             if signature == display.attempted:
                 _output_status(display)
             else:
-                if output := _busy_output(display.author):
+                if output := assets.busy_output(display.author):
                     display.deferred_output = output
                     display.deferred = f'return {output.name} to Object Mode to update the ride'
                     return

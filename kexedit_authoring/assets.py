@@ -46,6 +46,12 @@ def generated(ride, key):
     return None
 
 
+def busy_output(ride):
+    outputs = [generated(ride, role) for role in (HEART, TABLE, TRACK)]
+    outputs.append(owned(ride, TRAIN))
+    return next((obj for obj in outputs if obj and obj.mode != 'OBJECT'), None)
+
+
 def output_status(ride):
     """Distinguish deliberate replacement from a matching but unverified claim."""
     legacy, unverified = [], []
