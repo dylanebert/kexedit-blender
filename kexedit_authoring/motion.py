@@ -14,9 +14,11 @@ CHANNELS = {'pitch': ('Normal', 'normalG', (0.38, 0.79, 0.52)),
             'yaw': ('Lateral', 'lateralG', (1, 0.47, 0.39)),
             'roll': ('Roll', 'rollRadPerSecond', (0.39, 0.74, 1))}
 QUANTITIES = {quantity: (label, color) for label, quantity, color in CHANNELS.values()}
-QUANTITIES.update(pitchRadPerSecond=('Pitch Rate', CHANNELS['pitch'][2]),
-                  yawRadPerSecond=('Yaw Rate', CHANNELS['yaw'][2]),
-                  speedMps=('Speed (m/s)', (0.95, 0.72, 0.25)))
+QUANTITIES.update(pitchRadPerSecond=('Pitch rate', CHANNELS['pitch'][2]),
+                  yawRadPerSecond=('Yaw rate', CHANNELS['yaw'][2]),
+                  speedMps=('Velocity target', (0.95, 0.72, 0.25)), free=('Free', None))
+CHOICES = {'pitch': ('normalG', 'pitchRadPerSecond'),
+           'yaw': ('lateralG', 'yawRadPerSecond'), 'speed': ('free', 'speedMps')}
 _AUTHOR = '_kexedit_motion'
 _IMPORT = '_kexedit_import'
 
@@ -32,7 +34,7 @@ def path(label):
 def new_ride():
     """A level coast with one shaping key in each lane."""
     length = 400
-    return dict(name='New Ride', length=length,
+    return dict(name='KexEdit Ride', length=length,
                 initial=dict(position=[0, 0, 0], rotation=[0, 0, 0, 1], speed=14),
                 constants=dict(g=9.81, heartToCom=0, mass=500, friction=0, drag=0),
                 specs={lane: bezier_specs([(tick, 1 if lane == 'pitch' else 0)
@@ -169,8 +171,7 @@ def seed(collection, ride, *, fps=100):
     if not math.isfinite(scale) or scale <= 0:
         raise ValueError('Ride graph requires a positive finite frame rate')
     source = ride.get('source')
-    obj = bpy.data.objects.new(ride['name'],
-                               bpy.data.curves.new('Solved heartline', 'CURVE'))
+    obj = bpy.data.objects.new('editable motion', bpy.data.curves.new('editable motion', 'CURVE'))
     collection.objects.link(obj)
     obj.data.dimensions, obj.data.twist_mode, obj.data.use_path = '3D', 'MINIMUM', True
     obj.lock_location = obj.lock_rotation = obj.lock_scale = (True,) * 3
@@ -179,7 +180,7 @@ def seed(collection, ride, *, fps=100):
     obj[_AUTHOR] = True
     obj['_kexedit_frame_scale'] = scale
     anim = obj.animation_data_create()
-    anim.action = bpy.data.actions.new('Ride motion')
+    anim.action = bpy.data.actions.new(ride['name'])
     sections = ride.get('sections') or [(0, ride['length'], default_quantities())]
     for a, b, quantities in sections:
         for lane, quantity in quantities.items():
@@ -203,9 +204,16 @@ def default_quantities():
     return {lane: q for lane, (_, q, _) in CHANNELS.items()}
 
 
-def channel(start, quantity):
-    label = QUANTITIES[quantity][0]
-    return f'{label} · {start / 100:g} s' if start else label
+def channel(start, quantity, obj=None):
+    suffix = f' · {start / 100:g} s' if start else ''
+    label = QUANTITIES[quantity][0] + suffix
+    # Existing .blend files bind their F-Curves to the original property names.
+    if obj is not None and label not in obj:
+        old = {'pitchRadPerSecond': 'Pitch Rate', 'yawRadPerSecond': 'Yaw Rate',
+               'speedMps': 'Speed (m/s)'}.get(quantity)
+        if old and old + suffix in obj:
+            return old + suffix
+    return label
 
 
 def frame_range(obj, start, end):
@@ -237,8 +245,12 @@ def add_curve(obj, start, quantity, specs, group_name):
 
 def remember(obj, source, sections):
     fcs = curves(obj)
-    references = {channel(a, q): evaluate(fcs.find(path(channel(a, q))), a, b, obj['_kexedit_frame_scale'])
-                  for a, b, quantities in sections for q in quantities.values() if q != 'free'}
+    references = {}
+    for a, b, quantities in sections:
+        for q in quantities.values():
+            if q != 'free':
+                label = channel(a, q, obj)
+                references[label] = evaluate(fcs.find(path(label)), a, b, obj['_kexedit_frame_scale'])
     obj[_IMPORT] = encode(dict(source=source, references=references, sections=sections))
     obj.update_tag()
 
@@ -339,7 +351,7 @@ def sample(obj):
             for lane, quantity in quantities.items():
                 if quantity == 'free':
                     continue
-                label = channel(first, quantity) if 'sections' in data else lane
+                label = channel(first, quantity, obj) if 'sections' in data else lane
                 current = evaluate(fcs[label], first, last, scale)
                 reference = data['references'][label]
                 if current == reference:
@@ -397,7 +409,7 @@ def edit_section(obj, frame, operation, speed=14.0):
             raise ValueError('The playhead is already at a section boundary')
         active = [q for q in quantities.values() if q != 'free']
         for q in active:
-            fc = bag.fcurves.find(path(channel(a, q)))
+            fc = bag.fcurves.find(path(channel(a, q, obj)))
             if fc.sampled_points or fc.modifiers:
                 raise ValueError('Bake modifiers to keyframes before splitting this section')
             if channel(tick, q) in obj:
@@ -408,7 +420,7 @@ def edit_section(obj, frame, operation, speed=14.0):
         group.show_expanded_graph = True
         x = tick * obj['_kexedit_frame_scale']
         for q in active:
-            left = bag.fcurves.find(path(channel(a, q)))
+            left = bag.fcurves.find(path(channel(a, q, obj)))
             value = left.evaluate(x)
             label = channel(tick, q)
             obj[label] = value
@@ -428,31 +440,29 @@ def edit_section(obj, frame, operation, speed=14.0):
                 fc.update()
         cuts.add(tick)
     else:
-        changes = {'FORCE': {'pitch': 'normalG', 'yaw': 'lateralG'},
-                   'GEOMETRY': {'pitch': 'pitchRadPerSecond', 'yaw': 'yawRadPerSecond'},
-                   'FREE': {'speed': 'free'}, 'SPEED': {'speed': 'speedMps'}}[operation]
-        changes = {lane: q for lane, q in changes.items() if quantities[lane] != q}
-        for q in changes.values():
-            if q != 'free' and channel(a, q) in obj:
-                raise ValueError(f'{channel(a, q)} already exists')
+        q = operation
+        lane = next(lane for lane, choices in CHOICES.items() if q in choices)
+        if quantities[lane] == q:
+            return
+        if q != 'free' and channel(a, q) in obj:
+            raise ValueError(f'{channel(a, q)} already exists')
         if automatic:
             group.name = frame_range(obj, a, b)
-        for lane, q in changes.items():
-            regions = document['lanes'][lane]
-            region = dict(start=a, end=b, quantity=q)
-            if quantities[lane] != 'free':
-                old = channel(a, quantities[lane])
-                bag.fcurves.remove(bag.fcurves.find(path(old)))
-                del obj[old]
-            if q != 'free':
-                value = {'normalG': 1.0, 'speedMps': speed}.get(q, 0.0)
-                region['values'] = [value] * (b-a)
-                if q == 'speedMps':
-                    region['accelerationLimit'] = sys.float_info.max
-                add_curve(obj, a, q, bezier_specs([(a, value), (b, value)]),
-                          group.name if group else frame_range(obj, a, b))
-            document['lanes'][lane] = [*clipped(regions, 0, a), region,
-                                       *clipped(regions, b, document['length'])]
+        regions = document['lanes'][lane]
+        region = dict(start=a, end=b, quantity=q)
+        if quantities[lane] != 'free':
+            old = channel(a, quantities[lane], obj)
+            bag.fcurves.remove(bag.fcurves.find(path(old)))
+            del obj[old]
+        if q != 'free':
+            value = {'normalG': 1.0, 'speedMps': speed}.get(q, 0.0)
+            region['values'] = [value] * (b-a)
+            if q == 'speedMps':
+                region['accelerationLimit'] = sys.float_info.max
+            add_curve(obj, a, q, bezier_specs([(a, value), (b, value)]),
+                      group.name if group else frame_range(obj, a, b))
+        document['lanes'][lane] = [*clipped(regions, 0, a), region,
+                                   *clipped(regions, b, document['length'])]
     obj['length'] = document['length']
     remember(obj, document, partition(document, cuts))
 

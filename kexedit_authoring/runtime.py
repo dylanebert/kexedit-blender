@@ -104,7 +104,6 @@ def create(context, name, document):
     try:
         fps = scene.render.fps / scene.render.fps_base
         author = motion.seed(collection, document, fps=fps)
-        author.name = 'motion controls'
         collection[_OWNER] = author
         display = Display(scene, author)
         result = motion.solve(motion.sample(author), preview=False)

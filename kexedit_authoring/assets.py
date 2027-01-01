@@ -25,6 +25,13 @@ def owned(ride, key):
     return None
 
 
+def preview_owner(obj):
+    ride = obj.get(_OWNER)
+    if isinstance(ride, bpy.types.Object) and any(owned(ride, key) == obj for key in (HEART, TABLE, TRACK, TRAIN)):
+        return ride
+    return None
+
+
 def generated(ride, key):
     """Find the local output still using its original generated datablock."""
     obj = owned(ride, key)

@@ -86,6 +86,14 @@ if phase == 'create':
     assert bpy.ops.curve.kexedit_ride_add() == {'FINISHED'}
     author = bpy.context.active_object
     name = author.name
+    assert name == 'editable motion' and author.animation_data.action.name == 'KexEdit Ride'
+    track = author[assets.TRACK]
+    author.hide_set(True)
+    bpy.context.view_layer.objects.active = track
+    track.select_set(True)
+    assert bpy.ops.graph.kexedit_show_motion() == {'FINISHED'}
+    assert bpy.context.active_object == author and author.visible_get() and author.select_get()
+    assert not track.select_get() and author[assets.TABLE].hide_get()
     normal = motion.curves(author).find(motion.path('Normal'))
     assert abs(normal.keyframe_points[1].co.x - 48) < 1e-5
     original = solved(author)
@@ -121,14 +129,16 @@ if phase == 'create':
     after = motion.sample(author)['lanes']['pitch'][0]['values']
     original_pitch = before['lanes']['pitch'][0]['values']
     assert after[:72] == original_pitch[:72] and after[72:] != original_pitch[72:]
-    assert bpy.ops.graph.kexedit_section(operation='GEOMETRY') == {'FINISHED'}
-    assert bpy.ops.graph.kexedit_section(operation='SPEED', speed=16) == {'FINISHED'}
+    assert bpy.ops.graph.kexedit_section(operation='pitchRadPerSecond') == {'FINISHED'}
+    assert motion.sample(author)['lanes']['yaw'] == before['lanes']['yaw']
+    assert bpy.ops.graph.kexedit_section(operation='yawRadPerSecond') == {'FINISHED'}
+    assert bpy.ops.graph.kexedit_section(operation='speedMps', speed=16) == {'FINISHED'}
     lanes = motion.sample(author)['lanes']
     assert lanes['pitch'][1]['quantity'] == 'pitchRadPerSecond'
     assert lanes['yaw'][1]['quantity'] == 'yawRadPerSecond'
     assert lanes['roll'] == before['lanes']['roll']
     assert lanes['speed'][1]['values'] == [16] * (400-72)
-    assert bpy.ops.graph.kexedit_section(operation='FREE') == {'FINISHED'}
+    assert bpy.ops.graph.kexedit_section(operation='free') == {'FINISHED'}
     assert all(r['quantity'] == 'free' for r in motion.sample(author)['lanes']['speed'])
     bpy.context.view_layer.update()
     refresh_background()
@@ -137,6 +147,7 @@ if phase == 'create':
         taiga_path, = taiga_paths
         assert bpy.ops.import_scene.kexedit_ride(filepath=taiga_path) == {'FINISHED'}
         taiga = bpy.context.active_object
+        assert taiga.animation_data.action.name == Path(taiga_path).stem
         source = json.loads(Path(taiga_path).read_bytes())
         assert motion.sample(taiga)['lanes'] == source['lanes'], 'Taiga import changed baseline samples'
         rides[taiga.name] = solved(taiga)

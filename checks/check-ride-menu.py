@@ -39,9 +39,13 @@ def walk():
     yield 0.5
     # The header menu invokes; wm.call_menu can execute directly, bypassing dialogs.
     header = next(r for r in area.regions if r.type == 'HEADER')
-    for key, pitch, speed in [('ESC', 'normalG', 'free'), ('S', 'normalG', 'free'),
-                              ('G', 'pitchRadPerSecond', 'free'), ('O', 'pitchRadPerSecond', 'speedMps'),
-                              ('F', 'normalG', 'speedMps'), ('R', 'normalG', 'free')]:
+    for key, pitch, yaw, speed in [
+            ('ESC', 'normalG', 'lateralG', 'free'), ('S', 'normalG', 'lateralG', 'free'),
+            ('P', 'pitchRadPerSecond', 'lateralG', 'free'),
+            ('Y', 'pitchRadPerSecond', 'yawRadPerSecond', 'free'),
+            ('V', 'pitchRadPerSecond', 'yawRadPerSecond', 'speedMps'),
+            ('N', 'normalG', 'yawRadPerSecond', 'speedMps'),
+            ('L', 'normalG', 'lateralG', 'speedMps'), ('F', 'normalG', 'lateralG', 'free')]:
         before = state()
         coords.update(x=header.x + 298, y=header.y + header.height // 2)
         window.event_simulate(type='MOUSEMOVE', value='NOTHING', **coords)
@@ -58,6 +62,7 @@ def walk():
         assert after[1] == ['Frames 0–48', 'Frames 48–96'], after[1]
         lanes = after[0]['lanes']
         assert lanes['pitch'][-1]['quantity'] == pitch, key
+        assert lanes['yaw'][-1]['quantity'] == yaw, key
         assert lanes['speed'][-1]['quantity'] == speed, key
         coords.update(x=area.x + area.width // 2, y=area.y + area.height // 2)
         window.event_simulate(type='MOUSEMOVE', value='NOTHING', **coords)
