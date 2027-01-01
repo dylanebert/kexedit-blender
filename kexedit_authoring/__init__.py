@@ -112,14 +112,12 @@ class KEXEDIT_OT_section(bpy.types.Operator):
         return motion.is_author(context.active_object) and context.active_object.is_editable
 
     def invoke(self, context, event):
-        if self.operation == 'SPLIT':
-            return self.execute(context)
-        if self.operation == 'SPEED':
+        if self.operation == 'SPEED' and not self.properties.is_property_set('speed'):
             self.speed = context.active_object['initial']['speed']
-        return context.window_manager.invoke_props_dialog(self, width=410)
+        return self.execute(context)
 
     def draw(self, context):
-        self.layout.label(text=self.bl_rna.properties['operation'].enum_items[self.operation].description)
+        self.layout.prop(self, 'operation')
         if self.operation == 'SPEED':
             self.layout.prop(self, 'speed')
 
@@ -143,7 +141,7 @@ class GRAPH_MT_kexedit(bpy.types.Menu):
         except ValueError as error:
             layout.label(text=str(error))
             return
-        layout.label(text=f'{start/100:g} – {end/100:g} s')
+        layout.label(text=motion.frame_range(context.active_object, start, end))
         row = layout.row()
         row.enabled = tick != start
         row.operator(KEXEDIT_OT_section.bl_idname, text='Split at Playhead').operation = 'SPLIT'
@@ -159,10 +157,12 @@ class GRAPH_MT_kexedit(bpy.types.Menu):
             row.enabled = not active
             row.operator(KEXEDIT_OT_section.bl_idname, text=label,
                          icon='CHECKMARK' if active else 'NONE').operation = op
+        layout.separator()
+        layout.prop(context.space_data, 'show_extrapolation')
 
 
 def _graph_menu(menu, context):
-    if KEXEDIT_OT_section.poll(context):
+    if context.space_data.mode == 'FCURVES' and KEXEDIT_OT_section.poll(context):
         menu.layout.menu('GRAPH_MT_kexedit')
 
 

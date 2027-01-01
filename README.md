@@ -16,7 +16,7 @@ select **motion controls** and open **Object Properties → KexEdit Ride**. init
 
 ## sections
 
-in the Graph Editor, expand **Ride motion**. turn off **View → Show Extrapolation** to see only the keyed intervals. section names show their start in seconds.
+in the Graph Editor, expand **Ride motion**. turn off **Ride → Show Extrapolation** to see only the keyed intervals. group names show the frame range. at a shared boundary, the playhead is in the later group.
 
 1. place the playhead inside the ride and choose **Ride → Split at Playhead**. split again to isolate an interval
 2. move the playhead into that interval. choose **Ride → Geometric Rates** to replace force channels with zero pitch and yaw rates in rad/s, or **Forces** to replace rates with 1 g normal and 0 g lateral. roll stays editable in either mode

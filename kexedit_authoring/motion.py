@@ -193,7 +193,7 @@ def seed(collection, ride, *, fps=100):
                     specs = {x: key for x, key in specs.items() if x in (a, b)}
                     specs.update({x: key for x, key in ride['specs'][lane].items() if a <= x <= b})
                     specs = dict(sorted(specs.items()))
-            add_curve(obj, a, quantity, specs)
+            add_curve(obj, a, quantity, specs, frame_range(obj, a, b) if source else 'Motion')
     if source:
         remember(obj, source, sections)
     return obj
@@ -208,11 +208,15 @@ def channel(start, quantity):
     return f'{label} · {start / 100:g} s' if start else label
 
 
-def add_curve(obj, start, quantity, specs, *, group=None):
+def frame_range(obj, start, end):
+    scale = obj['_kexedit_frame_scale']
+    return f'Frames {round(start * scale, 2):g}–{round(end * scale, 2):g}'
+
+
+def add_curve(obj, start, quantity, specs, group_name):
     scale = obj['_kexedit_frame_scale']
     label = channel(start, quantity)
     obj[label] = float(next(iter(specs.values()))[0])
-    group_name = group.name if group else f'Section {start / 100:g} s'
     fc = obj.animation_data.action.fcurve_ensure_for_datablock(obj, path(label), group_name=group_name)
     fc.group.show_expanded_graph = True
     fc.color_mode, fc.color = 'CUSTOM', QUANTITIES[quantity][1]
@@ -386,6 +390,8 @@ def edit_section(obj, frame, operation, speed=14.0):
     bag = channelbag(obj)
     if obj.animation_data.action.users > 1 + int(obj.animation_data.action.use_fake_user):
         raise ValueError('Make the ride Action single-user before changing sections')
+    group = bag.fcurves.find(path(channel(a, quantities['roll']))).group
+    automatic = group and group.name in {'Motion', f'Section {a / 100:g} s', frame_range(obj, a, b)}
     if operation == 'SPLIT':
         if tick == a:
             raise ValueError('The playhead is already at a section boundary')
@@ -396,7 +402,9 @@ def edit_section(obj, frame, operation, speed=14.0):
                 raise ValueError('Bake modifiers to keyframes before splitting this section')
             if channel(tick, q) in obj:
                 raise ValueError(f'{channel(tick, q)} already exists')
-        group = bag.groups.new(f'Section {tick / 100:g} s')
+        if automatic:
+            group.name = frame_range(obj, a, tick)
+        group = bag.groups.new(frame_range(obj, tick, b))
         group.show_expanded_graph = True
         x = tick * obj['_kexedit_frame_scale']
         for q in active:
@@ -423,11 +431,12 @@ def edit_section(obj, frame, operation, speed=14.0):
         changes = {'FORCE': {'pitch': 'normalG', 'yaw': 'lateralG'},
                    'GEOMETRY': {'pitch': 'pitchRadPerSecond', 'yaw': 'yawRadPerSecond'},
                    'FREE': {'speed': 'free'}, 'SPEED': {'speed': 'speedMps'}}[operation]
-        group = bag.fcurves.find(path(channel(a, quantities['roll']))).group
         changes = {lane: q for lane, q in changes.items() if quantities[lane] != q}
         for q in changes.values():
             if q != 'free' and channel(a, q) in obj:
                 raise ValueError(f'{channel(a, q)} already exists')
+        if automatic:
+            group.name = frame_range(obj, a, b)
         for lane, q in changes.items():
             regions = document['lanes'][lane]
             region = dict(start=a, end=b, quantity=q)
@@ -440,7 +449,8 @@ def edit_section(obj, frame, operation, speed=14.0):
                 region['values'] = [value] * (b-a)
                 if q == 'speedMps':
                     region['accelerationLimit'] = sys.float_info.max
-                add_curve(obj, a, q, bezier_specs([(a, value), (b, value)]), group=group)
+                add_curve(obj, a, q, bezier_specs([(a, value), (b, value)]),
+                          group.name if group else frame_range(obj, a, b))
             document['lanes'][lane] = [*clipped(regions, 0, a), region,
                                        *clipped(regions, b, document['length'])]
     obj['length'] = document['length']
