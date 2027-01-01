@@ -9,7 +9,7 @@ import bpy
 
 motion_dir, taiga, scratch = map(Path, sys.argv[sys.argv.index('--') + 1:])
 sys.path.insert(0, str(motion_dir))
-import motion
+from kexedit_authoring import motion
 
 
 def curve(obj, label):
@@ -86,7 +86,7 @@ def check_taiga(collection):
     assert motion.sample(obj) == document, 'reopen must preserve the reference and time scale'
     bpy.context.preferences.edit.use_global_undo = True
     bpy.ops.ed.undo_push(message='Imported Taiga')
-    normal = curve(obj, 'Normal')
+    normal = curve(obj, motion.channel(234, 'normalG'))
     normal.keyframe_points[len(normal.keyframe_points) // 2].handle_right.y += 0.05
     normal.update()
     edited = motion.sample(obj)

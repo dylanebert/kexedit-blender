@@ -3,6 +3,7 @@ from copy import deepcopy
 from functools import lru_cache
 import json
 import math
+import sys
 from pathlib import Path
 
 import bpy
@@ -12,6 +13,10 @@ from ._executables import run_helper
 CHANNELS = {'pitch': ('Normal', 'normalG', (0.38, 0.79, 0.52)),
             'yaw': ('Lateral', 'lateralG', (1, 0.47, 0.39)),
             'roll': ('Roll', 'rollRadPerSecond', (0.39, 0.74, 1))}
+QUANTITIES = {quantity: (label, color) for label, quantity, color in CHANNELS.values()}
+QUANTITIES.update(pitchRadPerSecond=('Pitch Rate', CHANNELS['pitch'][2]),
+                  yawRadPerSecond=('Yaw Rate', CHANNELS['yaw'][2]),
+                  speedMps=('Speed (m/s)', (0.95, 0.72, 0.25)))
 _AUTHOR = '_kexedit_motion'
 _IMPORT = '_kexedit_import'
 
@@ -61,27 +66,55 @@ def load_ride(filepath):
                 raise ValueError('expected sparse Taiga Normal, Lateral and Roll controls')
             specs = {lane: taiga_specs(document['lanes'][lane], controls[lane], quantity)
                      for lane, (_, quantity, _) in CHANNELS.items()}
-            interval = (TAIGA_START, TAIGA_END)
         else:
-            specs = {lane: sampled_specs(document['lanes'][lane], quantity)
-                     for lane, (_, quantity, _) in CHANNELS.items()}
-            interval = (0, document['length'])
+            specs = {}
+        sections = partition(document)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
         raise ValueError(f'Cannot load {file}: {error}') from error
-    return dict(name=file.stem, source=document, specs=specs, warning=warning, interval=interval,
+    return dict(name=file.stem, source=document, specs=specs, warning=warning,
+                sections=sections,
                 **{key: document[key] for key in ('initial', 'constants', 'length')})
 
 
-def sampled_specs(regions, quantity):
+def partition(document, cuts=()):
+    lanes = document['lanes']
+    # Only quantity changes and explicit cuts divide the view, not every control key.
+    changes = {tick: {} for tick in (0, document['length'], *cuts)}
+    for lane, regions in lanes.items():
+        previous = None
+        for region in regions:
+            q = region['quantity']
+            if q != previous:
+                changes.setdefault(region['start'], {})[lane] = q
+                previous = q
+    bounds = sorted(changes)
+    sections, active = [], {}
+    for a, b in zip(bounds, bounds[1:]):
+        active.update(changes[a])
+        if active.keys() != lanes.keys():
+            raise ValueError('Every lane must start at tick zero')
+        sections.append((a, b, active.copy()))
+    return sections
+
+
+def clipped(regions, start, end):
+    for region in regions:
+        a, b = max(start, region['start']), min(end, region['end'])
+        if a < b:
+            part = dict(region, start=a, end=b)
+            for field in ('values', 'accelerationLimit'):
+                if isinstance(region.get(field), list):
+                    part[field] = region[field][a-region['start']:b-region['start']]
+            yield part
+
+
+def sampled_specs(regions):
     # Adjacent spans share one editable endpoint. Preserve the exact samples
     # between controls with the same reference-delta edit used for Taiga.
     points = {}
     for region in regions:
-        if region['quantity'] == quantity:
-            points.setdefault(region['start'], region['values'][0])
-            points[region['end']] = region['values'][-1]
-    if not points:
-        raise ValueError(f'No {quantity} samples to edit')
+        points.setdefault(region['start'], region['values'][0])
+        points[region['end']] = region['values'][-1]
     return bezier_specs(list(points.items()))
 
 
@@ -147,43 +180,78 @@ def seed(collection, ride, *, fps=100):
     obj['_kexedit_frame_scale'] = scale
     anim = obj.animation_data_create()
     anim.action = bpy.data.actions.new('Ride motion')
-    references = {}
-    for lane, (label, _, color) in CHANNELS.items():
-        specs = ride['specs'][lane]
-        obj[label] = float(next(iter(specs.values()))[0])
-        group = 'Rate (rad/s)' if lane == 'roll' else 'Force (g)'
-        fc = anim.action.fcurve_ensure_for_datablock(obj, path(label), group_name=group)
-        fc.color_mode, fc.color = 'CUSTOM', color
-        fc.keyframe_points.add(len(specs))
-        items = list(specs.items())
-        for i, (key, (x, (y, mode, right, left))) in enumerate(zip(fc.keyframe_points, items)):
-            key.co = x * scale, y
-            key.interpolation, key.easing = mode, 'EASE_IN_OUT'
-            key.handle_left_type = key.handle_right_type = 'FREE'
-            # Put unused linear handles clear of the key hit target.
-            lx, ly = left or (x - ((x-items[i-1][0])/3 if i else 15), y)
-            rx, ry = right or (x + ((items[i+1][0]-x)/3 if i+1 < len(items) else 15), y)
-            key.handle_left, key.handle_right = (lx * scale, ly), (rx * scale, ry)
-            key.select_control_point = key.select_left_handle = key.select_right_handle = False
-        fc.update()
-        fc.select = True
-        if source is not None:
-            references[lane] = evaluate(fc, *ride['interval'], scale)
-    if source is not None:
-        # Persist the reference with the object, without float conversion through ID properties.
-        obj[_IMPORT] = encode(dict(source=source, references=references, interval=ride['interval']))
+    sections = ride.get('sections') or [(0, ride['length'], default_quantities())]
+    for a, b, quantities in sections:
+        for lane, quantity in quantities.items():
+            if quantity == 'free':
+                continue
+            if not source:
+                specs = ride['specs'][lane]
+            else:
+                specs = sampled_specs(clipped(source['lanes'][lane], a, b))
+                if lane in ride['specs'] and TAIGA_START <= a and b <= TAIGA_END:
+                    specs = {x: key for x, key in specs.items() if x in (a, b)}
+                    specs.update({x: key for x, key in ride['specs'][lane].items() if a <= x <= b})
+                    specs = dict(sorted(specs.items()))
+            add_curve(obj, a, quantity, specs)
+    if source:
+        remember(obj, source, sections)
     return obj
 
 
-def curves(obj):
+def default_quantities():
+    return {lane: q for lane, (_, q, _) in CHANNELS.items()}
+
+
+def channel(start, quantity):
+    label = QUANTITIES[quantity][0]
+    return f'{label} · {start / 100:g} s' if start else label
+
+
+def add_curve(obj, start, quantity, specs, *, group=None):
+    scale = obj['_kexedit_frame_scale']
+    label = channel(start, quantity)
+    obj[label] = float(next(iter(specs.values()))[0])
+    group_name = group.name if group else f'Section {start / 100:g} s'
+    fc = obj.animation_data.action.fcurve_ensure_for_datablock(obj, path(label), group_name=group_name)
+    fc.group.show_expanded_graph = True
+    fc.color_mode, fc.color = 'CUSTOM', QUANTITIES[quantity][1]
+    fc.keyframe_points.add(len(specs))
+    items = list(specs.items())
+    for i, (key, (x, (y, mode, right, left))) in enumerate(zip(fc.keyframe_points, items)):
+        key.co = x * scale, y
+        key.interpolation, key.easing = mode, 'EASE_IN_OUT'
+        key.handle_left_type = key.handle_right_type = 'FREE'
+        # Put unused linear handles clear of the key hit target.
+        lx, ly = left or (x - ((x-items[i-1][0])/3 if i else 15), y)
+        rx, ry = right or (x + ((items[i+1][0]-x)/3 if i+1 < len(items) else 15), y)
+        key.handle_left, key.handle_right = (lx * scale, ly), (rx * scale, ry)
+        key.select_control_point = key.select_left_handle = key.select_right_handle = False
+    fc.update()
+    fc.select = True
+
+
+def remember(obj, source, sections):
+    fcs = curves(obj)
+    references = {channel(a, q): evaluate(fcs.find(path(channel(a, q))), a, b, obj['_kexedit_frame_scale'])
+                  for a, b, quantities in sections for q in quantities.values() if q != 'free'}
+    obj[_IMPORT] = encode(dict(source=source, references=references, sections=sections))
+    obj.update_tag()
+
+
+def channelbag(obj):
     anim = obj.animation_data
     if anim and anim.action and anim.action_slot and anim.action.layers:
         strips = anim.action.layers[0].strips
         if strips:
             bag = strips[0].channelbag(anim.action_slot)
             if bag:
-                return bag.fcurves
+                return bag
     raise ValueError('The ride needs its original action slot')
+
+
+def curves(obj):
+    return channelbag(obj).fcurves
 
 
 def is_author(obj):
@@ -193,7 +261,10 @@ def is_author(obj):
 def author_curves(obj):
     fcs = curves(obj)
     lanes = {}
-    for lane, (label, _, _) in CHANNELS.items():
+    data = decode_import(obj[_IMPORT]) if _IMPORT in obj else {}
+    labels = ({name: name for name in data['references']} if 'sections' in data else
+              {lane: label for lane, (label, _, _) in CHANNELS.items()})
+    for lane, label in labels.items():
         fc = fcs.find(path(label))
         if fc is None or fc.is_empty or not fc.is_valid:
             raise ValueError(f'{label} needs an evaluable F-Curve')
@@ -217,7 +288,7 @@ def signature(obj):
     fcs = author_curves(obj)
     return (obj['length'], obj['_kexedit_frame_scale'],
             encode(obj['initial'].to_dict()), encode(obj['constants'].to_dict()),
-            tuple((fc.extrapolation,
+            tuple((fc.data_path, fc.extrapolation,
                    tuple((tuple(k.co), tuple(k.handle_left), tuple(k.handle_right),
                           k.interpolation, k.easing, k.amplitude, k.back, k.period)
                          for k in fc.keyframe_points),
@@ -257,6 +328,26 @@ def sample(obj):
         data = decode_import(imported)
         document = copy_document(data['source'])
         lanes = document['lanes']
+        sections = data.get('sections')
+        if not sections:  # Imports saved before section groups used lane names as reference keys.
+            sections = [(*data.get('interval', (TAIGA_START, TAIGA_END)), default_quantities())]
+        for first, last, quantities in sections:
+            for lane, quantity in quantities.items():
+                if quantity == 'free':
+                    continue
+                label = channel(first, quantity) if 'sections' in data else lane
+                current = evaluate(fcs[label], first, last, scale)
+                reference = data['references'][label]
+                if current == reference:
+                    continue
+                for region in lanes[lane]:
+                    if region['quantity'] != quantity:
+                        continue
+                    start = region['start']
+                    for t in range(max(first, start), min(last, region['end'])):
+                        change = current[t-first] - reference[t-first]
+                        if change:
+                            region['values'][t-start] += change
     else:
         # A key may extend the ride; a flat or extrapolated tail is still authored.
         for fc in fcs.values():
@@ -269,31 +360,91 @@ def sample(obj):
                     ticks = rounded
                 length = max(length, math.ceil(ticks))
         lanes = {'speed': [dict(start=0, end=length, quantity='free')]}
-    for lane, fc in fcs.items():
-        _, quantity, _ = CHANNELS[lane]
-        if imported is not None:
-            first, last = data.get('interval', (TAIGA_START, TAIGA_END))
-            current = evaluate(fc, first, last, scale)
-            reference = data['references'][lane]
-            if current != reference:
-                delta = [a - b for a, b in zip(current, reference)]
-                for region in lanes[lane]:
-                    if region['quantity'] != quantity:
-                        continue
-                    start, end = region['start'], region['end']
-                    for tick in range(max(start, first), min(end, last)):
-                        change = delta[tick - first]
-                        if change:
-                            region['values'][tick - start] += change
-        else:
-            lanes[lane] = [dict(start=0, end=length, quantity=quantity,
+        for lane, fc in fcs.items():
+            lanes[lane] = [dict(start=0, end=length, quantity=CHANNELS[lane][1],
                                 values=evaluate(fc, 0, length, scale))]
-    initial, constants = obj['initial'].to_dict(), obj['constants'].to_dict()
-    if imported is not None:
-        document.update(initial=initial, constants=constants)
-        return document
-    return dict(kex=1, version=6, length=length, initial=initial,
-                constants=constants, lanes=lanes)
+        document = dict(kex=1, version=6, length=length, lanes=lanes)
+    document.update(initial=obj['initial'].to_dict(), constants=obj['constants'].to_dict())
+    return document
+
+
+def section_at(obj, frame):
+    tick = round(frame / obj['_kexedit_frame_scale'])
+    data = decode_import(obj[_IMPORT]) if _IMPORT in obj else {}
+    if data and 'sections' not in data:
+        raise ValueError('Reimport the original ride to edit sections in this older file')
+    sections = data.get('sections') or partition(sample(obj))
+    current = next((s for s in sections if s[0] <= tick < s[1]), None)
+    if not current:
+        raise ValueError('Place the playhead inside the ride')
+    return tick, current, {start for start, _, _ in sections}
+
+
+def edit_section(obj, frame, operation, speed=14.0):
+    tick, (a, b, quantities), cuts = section_at(obj, frame)
+    document = sample(obj)
+    bag = channelbag(obj)
+    if obj.animation_data.action.users > 1 + int(obj.animation_data.action.use_fake_user):
+        raise ValueError('Make the ride Action single-user before changing sections')
+    if operation == 'SPLIT':
+        if tick == a:
+            raise ValueError('The playhead is already at a section boundary')
+        active = [q for q in quantities.values() if q != 'free']
+        for q in active:
+            fc = bag.fcurves.find(path(channel(a, q)))
+            if fc.sampled_points or fc.modifiers:
+                raise ValueError('Bake modifiers to keyframes before splitting this section')
+            if channel(tick, q) in obj:
+                raise ValueError(f'{channel(tick, q)} already exists')
+        group = bag.groups.new(f'Section {tick / 100:g} s')
+        group.show_expanded_graph = True
+        x = tick * obj['_kexedit_frame_scale']
+        for q in active:
+            left = bag.fcurves.find(path(channel(a, q)))
+            value = left.evaluate(x)
+            label = channel(tick, q)
+            obj[label] = value
+            # Trim against Blender's stored frame (float32), not the requested double.
+            key = next((k for k in left.keyframe_points
+                        if math.isclose(k.co.x, x, rel_tol=1e-7, abs_tol=1e-7)), None)
+            if key is None:
+                key = left.keyframe_points.insert(x, value)
+            boundary = key.co.x
+            right = bag.fcurves.new_from_fcurve(left, data_path=path(label))
+            right.group = group
+            for fc, sign in ((left, 1), (right, -1)):
+                keys = fc.keyframe_points
+                for i in reversed(range(len(keys))):
+                    if sign * (keys[i].co.x - boundary) > 0:
+                        keys.remove(keys[i], fast=True)
+                fc.update()
+        cuts.add(tick)
+    else:
+        changes = {'FORCE': {'pitch': 'normalG', 'yaw': 'lateralG'},
+                   'GEOMETRY': {'pitch': 'pitchRadPerSecond', 'yaw': 'yawRadPerSecond'},
+                   'FREE': {'speed': 'free'}, 'SPEED': {'speed': 'speedMps'}}[operation]
+        group = bag.fcurves.find(path(channel(a, quantities['roll']))).group
+        changes = {lane: q for lane, q in changes.items() if quantities[lane] != q}
+        for q in changes.values():
+            if q != 'free' and channel(a, q) in obj:
+                raise ValueError(f'{channel(a, q)} already exists')
+        for lane, q in changes.items():
+            regions = document['lanes'][lane]
+            region = dict(start=a, end=b, quantity=q)
+            if quantities[lane] != 'free':
+                old = channel(a, quantities[lane])
+                bag.fcurves.remove(bag.fcurves.find(path(old)))
+                del obj[old]
+            if q != 'free':
+                value = {'normalG': 1.0, 'speedMps': speed}.get(q, 0.0)
+                region['values'] = [value] * (b-a)
+                if q == 'speedMps':
+                    region['accelerationLimit'] = sys.float_info.max
+                add_curve(obj, a, q, bezier_specs([(a, value), (b, value)]), group=group)
+            document['lanes'][lane] = [*clipped(regions, 0, a), region,
+                                       *clipped(regions, b, document['length'])]
+    obj['length'] = document['length']
+    remember(obj, document, partition(document, cuts))
 
 
 def solve(document, *, preview=False):

@@ -103,7 +103,36 @@ if phase == 'create':
     edit(author)
     assert solved(author) == edited
 
-    rides = {name: edited}
+    settings_panel = author.kexedit_ride
+    settings_panel.speed = 16.5
+    settings_panel.friction = 0.01
+    settings_panel.rail = -1.25
+    bpy.context.view_layer.update()
+    refresh_background()
+    before = motion.sample(author)
+    assert before['initial']['speed'] == 16.5 and before['constants']['heartToRail'] == -1.25
+    assert abs(before['constants']['friction'] - 0.01) < 1e-7
+    assert solved(author)[2] != edited[2], 'Ride settings did not rebuild the track'
+    assert bpy.ops.graph.kexedit_section(operation='SPLIT') == {'FINISHED'}
+    assert motion.sample(author) == before, 'Split changed sampled motion'
+    right = motion.author_curves(author)[motion.channel(72, 'normalG')]
+    right.keyframe_points[0].co.y += 0.2
+    right.update()
+    after = motion.sample(author)['lanes']['pitch'][0]['values']
+    original_pitch = before['lanes']['pitch'][0]['values']
+    assert after[:72] == original_pitch[:72] and after[72:] != original_pitch[72:]
+    assert bpy.ops.graph.kexedit_section(operation='GEOMETRY') == {'FINISHED'}
+    assert bpy.ops.graph.kexedit_section(operation='SPEED', speed=16) == {'FINISHED'}
+    lanes = motion.sample(author)['lanes']
+    assert lanes['pitch'][1]['quantity'] == 'pitchRadPerSecond'
+    assert lanes['yaw'][1]['quantity'] == 'yawRadPerSecond'
+    assert lanes['roll'] == before['lanes']['roll']
+    assert lanes['speed'][1]['values'] == [16] * (400-72)
+    assert bpy.ops.graph.kexedit_section(operation='FREE') == {'FINISHED'}
+    assert all(r['quantity'] == 'free' for r in motion.sample(author)['lanes']['speed'])
+    bpy.context.view_layer.update()
+    refresh_background()
+    rides = {name: solved(author)}
     if taiga_paths:
         taiga_path, = taiga_paths
         assert bpy.ops.import_scene.kexedit_ride(filepath=taiga_path) == {'FINISHED'}
@@ -111,16 +140,31 @@ if phase == 'create':
         source = json.loads(Path(taiga_path).read_bytes())
         assert motion.sample(taiga)['lanes'] == source['lanes'], 'Taiga import changed baseline samples'
         rides[taiga.name] = solved(taiga)
+        for lane, quantity in [('pitch', 'pitchRadPerSecond'), ('yaw', 'yawRadPerSecond'),
+                               ('speed', 'speedMps')]:
+            fc = motion.author_curves(taiga)[motion.channel(0, quantity)]
+            value = fc.keyframe_points[-1].co.y
+            fc.keyframe_points[-1].co.y += 0.01
+            fc.update()
+            changed = motion.sample(taiga)['lanes']
+            assert [key for key in changed if changed[key] != source['lanes'][key]] == [lane]
+            assert changed[lane][1:] == source['lanes'][lane][1:]
+            if lane == 'speed':
+                assert changed[lane][0]['values'][182:] == source['lanes'][lane][0]['values'][182:]
+            fc.keyframe_points[-1].co.y = value
+            fc.update()
+        assert motion.sample(taiga) == source
 
         # Without the sidecar, boundaries still identify independent edits.
         sampled = Path('sampled.kex')
         sampled.write_bytes(Path(taiga_path).read_bytes())
         ride = motion.load_ride(sampled)
         spans = source['lanes']['pitch']
-        normal = [r for r in spans if r['quantity'] == 'normalG']
-        assert list(ride['specs']['pitch']) == [normal[0]['start'], *(r['end'] for r in normal)]
         obj = motion.seed(bpy.context.scene.collection, ride)
-        curve = motion.author_curves(obj)['pitch']
+        assert motion.sample(obj) == source
+        curve = motion.author_curves(obj)[motion.channel(234, 'normalG')]
+        normal = [r for r in spans if r['start'] < 2071 and r['end'] > 234]
+        assert [round(k.co.x) for k in curve.keyframe_points] == [234, *(r['end'] for r in normal[:-1]), 2071]
         curve.keyframe_points[2].co.y += 0.25
         curve.update()
         after = motion.sample(obj)['lanes']['pitch']
