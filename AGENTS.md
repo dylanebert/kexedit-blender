@@ -4,7 +4,7 @@ Compare an edit with the same operation on a native Blender F-Curve. Blender own
 
 Pre-land check: `blender --background --factory-startup --offline-mode --command extension validate kexedit_authoring`.
 
-Validation checks metadata only. For packaging, runtime or lifecycle changes, run the [installed check](#build-and-check) in its temporary profile. For interaction changes, exercise the installed gesture through its visible entry point and undo it. Direct operator calls can skip `invoke` and `draw`; scripted startup edits and manual undo pushes change the history under test. Never use the artist’s profile for checks.
+Validation checks metadata only. For packaging, runtime or lifecycle changes, run the [installed check](#build-and-check) in its temporary profile. For interaction changes, use the installed UI and undo the edit without manually pushing undo steps. Direct operator calls can bypass dialogs, and scripted startup edits can leave no undo point. Never use the artist’s profile for checks.
 
 ## Build and check
 
@@ -19,4 +19,10 @@ sh checks/check-authoring-package.sh kexedit-blender-linux-x64.zip /path/to/Taig
 
 On Linux and macOS, keep the matching `controls.json` beside `Taiga.kex`. On Windows, use `python checks/run-authoring-package.py kexedit-blender-windows-x64.zip --new-ride-only` without Taiga. Both checks validate and install the ZIP, edit and save a ride, then reopen it in a second Blender process. Set `BLENDER` to the native Blender executable if it is not on `PATH`.
 
-For Ride menu changes, use the printed temporary profile on an isolated display with Blender 5.3’s default English layout and 100% UI scale. Run `BLENDER_USER_RESOURCES=<profile>/blender blender --offline-mode --enable-event-simulate --python-exit-code 1 -P checks/check-ride-menu.py`. Require `Ride menu passed` and no Python errors. The check clicks the Graph Editor header and exercises each command, undo and redo.
+For Ride menu changes, set `profile` to the temporary directory printed by the installed check. On an isolated display with Blender 5.3’s default English layout and 100% UI scale, run:
+
+```sh
+BLENDER_USER_RESOURCES="${profile:?}/blender" blender --offline-mode --enable-event-simulate --python-exit-code 1 -P checks/check-ride-menu.py
+```
+
+Require `Ride menu passed` and no Python errors. The check covers split, motion and speed changes through the Graph Editor header, including undo and redo.
